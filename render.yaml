@@ -1,0 +1,27 @@
+services:
+  - type: web
+    name: agrismart
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: NODE_VERSION
+        value: "22.14.0"
+      - key: OLLAMA_BASE_URL
+        value: https://ollama.com
+      - key: OLLAMA_TEXT_MODEL
+        value: llama3.2
+      - key: OLLAMA_ALT_TEXT_MODEL
+        value: qwen2.5
+      - key: OLLAMA_VISION_MODEL
+        value: llama3.2-vision
+      - key: OLLAMA_API_KEY
+        sync: false
+      - key: ADMIN_EMAILS
+        value: jatinkanara2006@gmail.com
+      - key: OPEN_METEO_TIMEOUT_MS
+        value: "10000"

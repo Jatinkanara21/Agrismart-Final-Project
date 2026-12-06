@@ -4,6 +4,7 @@ import {
   BookOpen,
   CloudSun,
   Compass,
+  Globe,
   Grid,
   Home,
   Leaf,
@@ -18,6 +19,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAgri } from '../context/AgriContext';
+import type { UiLanguage } from '../i18n/translations';
 import type { AdminNavTab, AppNavTab, FarmerNavTab } from '../types/agrismart';
 
 interface NavItem {
@@ -26,17 +28,6 @@ interface NavItem {
   shortLabel: string;
   icon: React.ComponentType<{ className?: string }>;
 }
-
-const FARMER_NAV: NavItem[] = [
-  { id: 'overview', label: 'Field Home', shortLabel: 'Home', icon: Home },
-  { id: 'crop', label: 'Crop Advisor', shortLabel: 'Crops', icon: Sprout },
-  { id: 'disease', label: 'Disease Scan', shortLabel: 'Scan', icon: Leaf },
-  { id: 'yield', label: 'Yield Forecast', shortLabel: 'Yield', icon: BarChart3 },
-  { id: 'weather', label: 'Weather & Alerts', shortLabel: 'Weather', icon: CloudSun },
-  { id: 'agribot', label: 'AgriBot Chat', shortLabel: 'AgriBot', icon: MessageSquare },
-  { id: 'decision', label: 'Decision Engine', shortLabel: 'Plan', icon: Compass },
-  { id: 'farms', label: 'Profile & Farms', shortLabel: 'Farms', icon: Tractor },
-];
 
 const ADMIN_NAV: NavItem[] = [
   { id: 'admin-overview', label: 'Admin Console', shortLabel: 'Console', icon: Shield },
@@ -51,6 +42,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     isAdmin,
     activeTab,
     setActiveTab,
+    uiLanguage,
+    setUiLanguage,
+    t,
     farms,
     activeFarm,
     setActiveFarmId,
@@ -60,6 +54,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [moreOpen, setMoreOpen] = useState(false);
 
   if (!user) return null;
+
+  const FARMER_NAV: NavItem[] = [
+    { id: 'overview', label: t.nav.overview, shortLabel: 'Home', icon: Home },
+    { id: 'crop', label: t.nav.crop, shortLabel: 'Crops', icon: Sprout },
+    { id: 'disease', label: t.nav.disease, shortLabel: 'Scan', icon: Leaf },
+    { id: 'yield', label: t.nav.yield, shortLabel: 'Yield', icon: BarChart3 },
+    { id: 'weather', label: t.nav.weather, shortLabel: 'Weather', icon: CloudSun },
+    { id: 'agribot', label: t.nav.agribot, shortLabel: 'AgriBot', icon: MessageSquare },
+    { id: 'decision', label: t.nav.decision, shortLabel: 'Plan', icon: Compass },
+    { id: 'farms', label: t.nav.farms, shortLabel: 'Farms', icon: Tractor },
+  ];
 
   const isAdminView = isAdmin && activeTab.startsWith('admin-');
 
@@ -72,36 +77,40 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Mobile bottom bar stays compact (60px) with 4 direct thumb-zone taps + More drawer
   const mobilePrimaryTabs: NavItem[] = isAdminView
     ? ADMIN_NAV
     : [FARMER_NAV[0], FARMER_NAV[1], FARMER_NAV[4], FARMER_NAV[5]];
 
   return (
-    <div className="min-h-screen bg-[#F6F7F4] text-[#17211A] flex flex-col lg:flex-row">
+    <div className="min-h-screen bg-[#F5F8F3] text-[#17211A] flex flex-col lg:flex-row">
       {/* Desktop Persistent Sidebar (260px) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-[260px] lg:fixed lg:inset-y-0 bg-white border-r border-[#DCE3D7] z-30">
-        <div className="h-16 px-5 border-b border-[#DCE3D7] flex items-center justify-between">
+      <aside className="hidden lg:flex lg:flex-col lg:w-[260px] lg:fixed lg:inset-y-0 bg-white border-r border-[#D7E2D2] z-30">
+        <div className="h-16 px-5 border-b border-[#D7E2D2] flex items-center justify-between">
           <button
             type="button"
             onClick={() => handleNavigate(isAdmin ? 'admin-overview' : 'overview')}
-            className="font-display text-xl font-bold tracking-tight text-[#14482D] whitespace-nowrap"
+            className="font-display text-xl font-bold tracking-tight text-[#14532D] flex items-center gap-2 whitespace-nowrap"
           >
+            <span className="w-7 h-7 rounded-lg bg-[#166534] text-white flex items-center justify-center">
+              <Sprout className="w-4 h-4" aria-hidden="true" />
+            </span>
             AgriSmart
           </button>
-          <span className="text-[11px] font-mono text-[#526157]">Cloud</span>
+          <span className="text-[11px] font-mono text-[#166534] bg-[#DCFCE7] px-2 py-0.5 rounded-full font-semibold">
+            India
+          </span>
         </div>
 
-        {/* Workspace Switcher visible exclusively to verified Admin (jatinkanara2006@gmail.com) */}
+        {/* Workspace Switcher visible exclusively to authorized Admin */}
         {isAdmin && (
           <div className="px-4 pt-4">
-            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EDF1EA]">
+            <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#E9EFE6]">
               <button
                 type="button"
                 onClick={() => handleNavigate('overview')}
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   !isAdminView
-                    ? 'bg-white text-[#14482D] shadow-xs'
+                    ? 'bg-white text-[#14532D] shadow-xs'
                     : 'text-[#526157] hover:text-[#17211A]'
                 }`}
               >
@@ -112,7 +121,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 onClick={() => handleNavigate('admin-overview')}
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                   isAdminView
-                    ? 'bg-white text-[#14482D] shadow-xs'
+                    ? 'bg-white text-[#14532D] shadow-xs'
                     : 'text-[#526157] hover:text-[#17211A]'
                 }`}
               >
@@ -134,8 +143,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-current={active ? 'page' : undefined}
                 className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors text-left ${
                   active
-                    ? 'bg-[#E7F2EC] text-[#14482D] font-semibold'
-                    : 'text-[#526157] hover:bg-[#F6F7F4] hover:text-[#17211A]'
+                    ? 'bg-[#DCFCE7] text-[#14532D] font-semibold'
+                    : 'text-[#526157] hover:bg-[#F5F8F3] hover:text-[#17211A]'
                 }`}
               >
                 <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
@@ -146,7 +155,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         {/* User Footer */}
-        <div className="p-4 border-t border-[#DCE3D7] space-y-3">
+        <div className="p-4 border-t border-[#D7E2D2] space-y-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[#17211A] truncate">{user.displayName}</p>
             <p className="text-xs text-[#526157] truncate">
@@ -156,20 +165,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={() => void logout()}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#DCE3D7] bg-white hover:bg-[#F6F7F4] text-xs font-semibold text-[#526157] hover:text-[#17211A] flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D7E2D2] bg-white hover:bg-[#F5F8F3] text-xs font-semibold text-[#526157] hover:text-[#17211A] flex items-center justify-center gap-2 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-            Sign out
+            {t.nav.signOut}
           </button>
         </div>
       </aside>
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col lg:pl-[260px] min-w-0">
-        {/* Compact Sticky Top Bar (52px mobile / 64px desktop — stays under 15% mobile sticky cap) */}
-        <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-sm border-b border-[#DCE3D7] px-4 sm:px-6 flex items-center justify-between gap-3">
+        {/* Compact Sticky Top Bar */}
+        <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-sm border-b border-[#D7E2D2] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
-            <span className="lg:hidden font-display font-bold text-base text-[#14482D] whitespace-nowrap shrink-0">
+            <span className="lg:hidden font-display font-bold text-base text-[#14532D] whitespace-nowrap shrink-0">
               AgriSmart
             </span>
             <span className="lg:hidden text-[#C7D3C0] shrink-0" aria-hidden="true">
@@ -181,10 +190,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            {/* Language Switcher (English / Hindi / Gujarati) */}
+            {!isAdminView && (
+              <div className="flex items-center gap-1 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] px-2 py-1">
+                <Globe className="w-3.5 h-3.5 text-[#166534] shrink-0" aria-hidden="true" />
+                <label htmlFor="ui-lang-select" className="sr-only">
+                  Interface language
+                </label>
+                <select
+                  id="ui-lang-select"
+                  value={uiLanguage}
+                  onChange={(e) => setUiLanguage(e.target.value as UiLanguage)}
+                  className="bg-transparent text-xs font-semibold text-[#17211A] focus:outline-none cursor-pointer"
+                >
+                  <option value="English">EN</option>
+                  <option value="Hindi">हिंदी</option>
+                  <option value="Gujarati">ગુજરાતી</option>
+                </select>
+              </div>
+            )}
+
             {/* Active Farm Selector on Desktop Header */}
             {!isAdminView && farms.length > 0 && (
               <div className="hidden lg:flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-[#1B5E3C] shrink-0" aria-hidden="true" />
+                <MapPin className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
                 <label htmlFor="global-farm-select" className="sr-only">
                   Select active farm plot
                 </label>
@@ -192,7 +221,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   id="global-farm-select"
                   value={activeFarm?.id || ''}
                   onChange={(e) => setActiveFarmId(e.target.value)}
-                  className="min-h-[38px] max-w-[260px] px-3 py-1.5 rounded-xl border border-[#DCE3D7] bg-[#F6F7F4] text-sm font-medium text-[#17211A] focus:outline-none focus:border-[#1B5E3C]"
+                  className="min-h-[38px] max-w-[260px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm font-medium text-[#17211A] focus:outline-none focus:border-[#166534]"
                 >
                   {farms.map((farm) => (
                     <option key={farm.id} value={farm.id}>
@@ -203,12 +232,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {/* Quick Role Toggle on Mobile visible exclusively to verified Admin */}
             {isAdmin && (
               <button
                 type="button"
                 onClick={() => handleNavigate(isAdminView ? 'overview' : 'admin-overview')}
-                className="lg:hidden min-h-[36px] px-3 py-1.5 rounded-xl border border-[#DCE3D7] bg-[#F6F7F4] text-xs font-semibold text-[#14482D] whitespace-nowrap shrink-0"
+                className="lg:hidden min-h-[36px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-xs font-semibold text-[#14532D] whitespace-nowrap shrink-0"
               >
                 {isAdminView ? 'Farmer View' : 'Admin View'}
               </button>
@@ -218,10 +246,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         {/* Main Viewport Content */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-7 pb-24 lg:pb-10">
-          {/* Mobile non-sticky Active Farm Bar (keeps sticky chrome strictly under 15%) */}
+          {/* Mobile non-sticky Active Farm Bar */}
           {!isAdminView && farms.length > 0 && (
-            <div className="lg:hidden mb-4 flex items-center gap-2 bg-white border border-[#DCE3D7] rounded-2xl px-3.5 py-2">
-              <MapPin className="w-4 h-4 text-[#1B5E3C] shrink-0" aria-hidden="true" />
+            <div className="lg:hidden mb-4 flex items-center gap-2 bg-white border border-[#D7E2D2] rounded-2xl px-3.5 py-2">
+              <MapPin className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
               <label htmlFor="mobile-farm-select" className="text-xs font-medium text-[#526157] whitespace-nowrap">
                 Plot:
               </label>
@@ -243,10 +271,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Thumb-Zone Navigation (60px height) */}
+      {/* Mobile Fixed Bottom Navigation */}
       <nav
         aria-label="Mobile navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[60px] bg-white/95 backdrop-blur-md border-t border-[#DCE3D7] grid grid-cols-5 items-center px-1"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-30 h-[60px] bg-white/95 backdrop-blur-md border-t border-[#D7E2D2] grid grid-cols-5 items-center px-1"
       >
         {mobilePrimaryTabs.map((item) => {
           const Icon = item.icon;
@@ -258,7 +286,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => handleNavigate(item.id)}
               aria-current={active ? 'page' : undefined}
               className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
-                active ? 'text-[#1B5E3C] font-semibold' : 'text-[#526157]'
+                active ? 'text-[#166534] font-semibold' : 'text-[#526157]'
               }`}
             >
               <Icon className="w-5 h-5" aria-hidden="true" />
@@ -272,7 +300,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           onClick={() => setMoreOpen(true)}
           aria-expanded={moreOpen}
           className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors ${
-            moreOpen ? 'text-[#1B5E3C] font-semibold' : 'text-[#526157]'
+            moreOpen ? 'text-[#166534] font-semibold' : 'text-[#526157]'
           }`}
         >
           <Grid className="w-5 h-5" aria-hidden="true" />
@@ -280,16 +308,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </nav>
 
-      {/* Mobile Bottom Sheet for All 7 Modules & Account */}
+      {/* Mobile Bottom Sheet */}
       {moreOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end bg-black/45 backdrop-blur-[2px]">
           <div
             role="dialog"
             aria-modal="true"
             aria-label="All AgriSmart Tools"
-            className="bg-white rounded-t-3xl border-t border-[#DCE3D7] p-5 space-y-4 max-h-[82vh] overflow-y-auto"
+            className="bg-white rounded-t-3xl border-t border-[#D7E2D2] p-5 space-y-4 max-h-[82vh] overflow-y-auto"
           >
-            <div className="w-10 h-1.5 rounded-full bg-[#DCE3D7] mx-auto" />
+            <div className="w-10 h-1.5 rounded-full bg-[#D7E2D2] mx-auto" />
             <div className="flex items-center justify-between">
               <div>
                 <h2 className="font-display text-lg font-bold text-[#17211A]">All AgriSmart Tools</h2>
@@ -301,7 +329,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 type="button"
                 onClick={() => setMoreOpen(false)}
                 aria-label="Close tools menu"
-                className="min-h-[44px] min-w-[44px] rounded-xl border border-[#DCE3D7] flex items-center justify-center text-[#526157]"
+                className="min-h-[44px] min-w-[44px] rounded-xl border border-[#D7E2D2] flex items-center justify-center text-[#526157]"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -318,8 +346,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     onClick={() => handleNavigate(item.id)}
                     className={`min-h-[52px] px-3.5 py-3 rounded-2xl border text-left flex items-center gap-2.5 text-sm font-medium ${
                       active
-                        ? 'border-[#1B5E3C] bg-[#E7F2EC] text-[#14482D] font-semibold'
-                        : 'border-[#DCE3D7] bg-[#F6F7F4] text-[#17211A]'
+                        ? 'border-[#166534] bg-[#DCFCE7] text-[#14532D] font-semibold'
+                        : 'border-[#D7E2D2] bg-[#F5F8F3] text-[#17211A]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -329,17 +357,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               })}
             </div>
 
-            <div className="pt-2 border-t border-[#DCE3D7] flex items-center justify-between gap-3">
+            <div className="pt-2 border-t border-[#D7E2D2] flex items-center justify-between gap-3">
               <button
                 type="button"
                 onClick={() => {
                   setMoreOpen(false);
                   void logout();
                 }}
-                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#DCE3D7] text-sm font-semibold text-[#526157] flex items-center justify-center gap-2"
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-[#D7E2D2] text-sm font-semibold text-[#526157] flex items-center justify-center gap-2"
               >
                 <LogOut className="w-4 h-4" />
-                Sign out
+                {t.nav.signOut}
               </button>
             </div>
           </div>

@@ -1,69 +1,70 @@
-# AgriSmart — AI-Powered Agricultural Field Companion
+# AgriSmart — AI Agriculture Platform for Indian Farmers
 
-AgriSmart is a full-stack agricultural platform designed for South Asian farmers (acres, °C, mm rainfall, quintals/acre, Kharif/Rabi/Zaid seasons) and agricultural extension administrators.
+AgriSmart is a full-stack agricultural decision support platform built for Indian farmers and agricultural extension administrators. It combines real **Open-Meteo** weather forecasts, **Ollama Cloud** AI (`llama3.2`, `qwen2.5`, `llama3.2-vision`), **Firebase Authentication & Cloud Firestore**, and responsive mobile-first dashboards in **English, Hindi (हिंदी), and Gujarati (ગુજરાતી)**.
 
-## Modules Included
+## Core Modules
 
-1. **AI Crop Recommendation** — Matches soil NPK, pH, rainfall, temperature, and irrigation to ranked South Asian crops via Ollama Cloud (`qwen2.5`) or transparent DEMO rules.
-2. **Plant Disease Detection** — Secure JPEG/PNG/WebP leaf photo upload (max 5 MB) analyzed via Ollama Cloud (`llama3.2-vision`) or labeled DEMO pathology mode with organic and chemical treatments.
-3. **Crop Yield Prediction** — Forecasts harvest output in quintals/acre, total quintals, and metric tonnes with expected range and improvement tips.
-4. **Weather Forecast & Alerts** — Live keyless **Open-Meteo** geocoding and 7-day agricultural forecast with automated heat stress, heavy rainfall, spray-drift wind, fungal humidity, and frost alerts (clearly labeled DEMO fallback only if Open-Meteo is unreachable).
-5. **AgriBot AI Chatbot** — Context-aware farming assistant connected to your active farm plot and persisted chat history.
-6. **Farmer Profile & Farm Management** — Full farm plot CRUD with soil NPK/pH baseline, GPS district lookup, and farmer contact profile.
-7. **AI Agricultural Decision Engine** — Combines soil profile, live weather, and recent leaf scans into a unified 7-day field schedule.
-8. **Admin Dashboard** — Platform overview, farmer & plot directory, live regional advisory broadcasting, and in-app schema/setup reference.
+1. **Farmer Overview Dashboard** — Welcome summary, cultivated area (acres & hectares), active crop plans, disease scan history, yield summaries, 7-day rainfall chart, recent activities, and regional advisories.
+2. **Crop Recommendation** — Evaluates Indian state/district, soil type, pH, NPK, temperature, humidity, rainfall, irrigation, and Kharif/Rabi/Zaid seasons with uncertainty & lab-verification disclosures.
+3. **Plant Disease Detection** — Leaf photograph upload and mobile camera capture (`capture="environment"`), image validation (JPEG/PNG/WebP up to 5 MB), and **Llama 3.2 Vision** analysis. Honestly reports unavailability (HTTP `503`) with retry controls when Vision AI is unconfigured or unsupported — never fabricates diagnoses.
+4. **Crop Yield Prediction** — Forecasts yield in quintals/acre, kg/acre, total quintals, kg, and metric tonnes, with explicit visual comparison separating actual historical harvests from future estimates.
+5. **Live Weather & Agricultural Alerts** — Keyless **Open-Meteo** geocoding and 7-day forecast with source/timestamp attribution, spraying-window checks, irrigation alerts, heat warnings, and heavy rainfall warnings (no fabricated live weather data).
+6. **AgriBot AI Assistant** — Conversational farming advisor in English, Hindi, or Gujarati using saved farm plot context (`llama3.2` or optional `qwen2.5`).
+7. **Farm Management** — Farm plot CRUD with Indian states/districts & GPS lookup, soil test records, sowing/harvest dates, irrigation & fertilizer activity logs, and past harvest records.
+8. **AI Decision Engine** — Combines soil, crop, weather, disease scans, yield estimates, and farm history into priority actions with explicit reasoning.
+9. **Admin Dashboard** — Platform overview, farmer & plot directory, regional advisory broadcasting, live AI/weather health checks, and backend error monitoring (`/api/admin/*`).
 
-## Database Schema (`firebase-blueprint.json`)
+## Backend API Endpoints
 
-| Collection | Access & Purpose |
+| Route Group | Methods & Purpose |
 | :--- | :--- |
-| `/users/{userId}` | Owner/Admin PII-isolated farmer & admin profiles (`role` locked against self-escalation). |
-| `/admins/{adminId}` | Trusted admin role registry (read by owner/admin, written by admins only). |
-| `/farms/{farmId}` | Owner-isolated farm plots with acreage, GPS, soil type, irrigation, NPK, and pH. |
-| `/analyses/{analysisId}` | Owner-isolated AI analysis history verified against existing owned `farmId`. |
-| `/chatMessages/{messageId}` | Owner-isolated AgriBot conversation turns. |
-| `/advisories/{advisoryId}` | Admin-managed regional alerts readable by authenticated farmers when `active == true`. |
+| `/api/status`, `/api/health` | Safe server health and configuration status (no secrets exposed) |
+| `/api/weather`, `/api/weather/forecast`, `/api/weather/geocode` | Open-Meteo 7-day agricultural forecast & Indian district/town geocoding |
+| `/api/crop` (alias `/api/ai/crop`) | Soil & season crop recommendation (`llama3.2` / `qwen2.5` or deterministic rule baseline) |
+| `/api/disease` (alias `/api/ai/disease`) | Leaf photo disease inspection via `llama3.2-vision` (returns `503` if unavailable) |
+| `/api/yield` (alias `/api/ai/yield`) | Harvest yield prediction with historical harvest comparison |
+| `/api/chat` (alias `/api/ai/chat`) | AgriBot multilingual Q&A (`English`, `Hindi`, `Gujarati`) |
+| `/api/decision` (alias `/api/ai/decision`) | Unified 7-day decision plan with risk indicators & reasoning |
+| `/api/farms` | Authenticated (`Bearer <Firebase ID Token>`) owner-scoped farm plot CRUD |
+| `/api/admin/*` | Authenticated admin-only telemetry, error logs, and platform overview |
 
-## Environment Variables (Server-Side Only)
+## Environment Variables
 
-Copy `.env.example` to `.env`:
+Copy `.env.example` to `.env` (never prefix private keys with `VITE_`):
 
 ```env
 OLLAMA_BASE_URL="https://ollama.com"
 OLLAMA_API_KEY="your-ollama-cloud-api-key"
-OLLAMA_TEXT_MODEL="qwen2.5"
+OLLAMA_TEXT_MODEL="llama3.2"
+OLLAMA_ALT_TEXT_MODEL="qwen2.5"
 OLLAMA_VISION_MODEL="llama3.2-vision"
 OLLAMA_TIMEOUT_MS="28000"
 OPEN_METEO_TIMEOUT_MS="10000"
+ADMIN_EMAILS="jatinkanara2006@gmail.com"
 PORT="3000"
 ```
 
-> **Important**: Never prefix `OLLAMA_API_KEY` with `VITE_`. All Ollama Cloud requests run exclusively through server-side `/api/ai/*` routes in `server.ts`.
-
-## Local Setup & Testing
+## Local Setup & Verification
 
 ```bash
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. You can either:
-- Sign in with **Google (Firebase Cloud)** to persist directly to Firestore, or
-- Use the clearly labeled **Sample Farmer (DEMO)** or **Sample Admin (DEMO)** local sandbox buttons (persisted in `localStorage`, zero hardcoded production credentials).
-
-Run automated unit & security rule checks:
+Run checks and tests:
 
 ```bash
-npx tsx --test src/utils/agronomy.test.ts firestore.rules.test.ts
-npx eslint firestore.rules
 npm run lint
-```
-
-## Production Build & Deployment
-
-```bash
+npm run lint:rules
+npm test
 npm run build
-NODE_ENV=production npm start
 ```
 
-Before sharing broadly, review and customize `firestore.rules` for your organization's specific admin list and deploy rules via Firebase CLI (`firebase deploy --only firestore:rules`).
+## Render Deployment
+
+AgriSmart includes [`render.yaml`](render.yaml) for one-click Render Blueprint deployment:
+- **Runtime**: Node 22+
+- **Build Command**: `npm install && npm run build`
+- **Start Command**: `npm start`
+- **Health Check Path**: `/api/health`
+- Set `OLLAMA_API_KEY` and `NODE_ENV=production` in Render Environment Variables.

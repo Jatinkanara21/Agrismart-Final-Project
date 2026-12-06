@@ -6,15 +6,15 @@ import {
   computeDemoDecisionPlan,
   computeDemoDiseaseDiagnosis,
   computeDemoYieldPrediction,
+  computeSprayWindow,
   deriveWeatherAlerts,
-  getFallbackDemoWeather,
   mapWmoWeatherCode,
   validateAdvisoryInput,
   validateCropInput,
   validateFarmInput,
   validateImageUpload,
   validateYieldInput,
-} from './agronomy';
+} from './agronomy.ts';
 
 test('validateFarmInput rejects empty required fields and invalid soil pH', () => {
   const res = validateFarmInput({
@@ -36,7 +36,7 @@ test('validateFarmInput rejects empty required fields and invalid soil pH', () =
   assert.ok(res.errors.nitrogen);
 });
 
-test('validateFarmInput accepts valid South Asian farm plot', () => {
+test('validateFarmInput accepts valid Indian farm plot', () => {
   const res = validateFarmInput({
     name: 'North Canal Plot',
     district: 'Anand',
@@ -56,13 +56,14 @@ test('validateFarmInput accepts valid South Asian farm plot', () => {
 test('validateImageUpload enforces MIME allowlist and 5 MB limit', () => {
   assert.equal(validateImageUpload('image/jpeg', 1024 * 500).valid, true);
   assert.equal(validateImageUpload('image/png', 1024 * 1024).valid, true);
+  assert.equal(validateImageUpload('image/webp', 1024 * 1024).valid, true);
   assert.equal(validateImageUpload('image/svg+xml', 1024).valid, false);
   assert.equal(validateImageUpload('application/pdf', 1024).valid, false);
   assert.equal(validateImageUpload('image/jpeg', 6 * 1024 * 1024).valid, false);
   assert.equal(validateImageUpload('image/png', 0).valid, false);
 });
 
-test('computeDemoCropRecommendation returns top 3 Kharif crops with DEMO label', () => {
+test('computeDemoCropRecommendation returns top 3 Kharif crops with honest RULE_BASELINE label and disclaimer', () => {
   const result = computeDemoCropRecommendation({
     nitrogen: 90,
     phosphorus: 42,
@@ -78,13 +79,15 @@ test('computeDemoCropRecommendation returns top 3 Kharif crops with DEMO label',
     district: 'Anand',
     state: 'Gujarat',
   });
-  assert.equal(result.source, 'DEMO');
+  assert.equal(result.source, 'RULE_BASELINE');
   assert.equal(result.recommendations.length, 3);
+  assert.ok(result.limitationsNote && /laboratory/i.test(result.limitationsNote));
   assert.ok(result.recommendations[0].suitabilityScore >= result.recommendations[1].suitabilityScore);
   assert.ok(result.recommendations[0].expectedYieldQuintalsPerAcre > 0);
+  assert.ok(result.recommendations[0].irrigationGuidance);
 });
 
-test('computeDemoYieldPrediction scales total quintals and tonnes linearly with acreage', () => {
+test('computeDemoYieldPrediction scales total quintals/kg linearly and separates historical harvest', () => {
   const base = {
     cropName: 'Wheat',
     areaAcres: 2,
@@ -100,13 +103,20 @@ test('computeDemoYieldPrediction scales total quintals and tonnes linearly with 
     district: 'Ludhiana',
   };
   const twoAcres = computeDemoYieldPrediction(base);
-  const fourAcres = computeDemoYieldPrediction({ ...base, areaAcres: 4 });
-  assert.equal(twoAcres.source, 'DEMO');
-  assert.equal(fourAcres.predictedTotalQuintals, Number((twoAcres.predictedTotalQuintals * 2).toFixed(1)));
-  assert.equal(fourAcres.predictedTotalTonnes, Number((fourAcres.predictedTotalQuintals / 10).toFixed(2)));
+  const fourAcres = computeDemoYieldPrediction({
+    ...base,
+    areaAcres: 4,
+    previousHarvestQuintalsPerAcre: 17.5,
+  });
+  assert.equal(twoAcres.source, 'RULE_BASELINE');
+  assert.equal(twoAcres.predictedTotalKg, Math.round(twoAcres.predictedTotalQuintals * 100));
+  assert.equal(fourAcres.historicalQuintalsPerAcre, 17.5);
+  assert.equal(fourAcres.historicalTotalQuintals, 70.0);
+  assert.ok(fourAcres.riskIndicators.length >= 1);
+  assert.ok(fourAcres.influencingFactors.length >= 1);
 });
 
-test('computeDemoDiseaseDiagnosis responds to rice blast symptoms with DEMO notice', () => {
+test('computeDemoDiseaseDiagnosis never returns a fake disease diagnosis when Vision AI is unavailable', () => {
   const diag = computeDemoDiseaseDiagnosis({
     imageBase64: 'AAAA',
     mimeType: 'image/jpeg',
@@ -114,50 +124,53 @@ test('computeDemoDiseaseDiagnosis responds to rice blast symptoms with DEMO noti
     cropName: 'Paddy',
     symptomsNote: 'Spindle-shaped grey blast spots on leaves',
   });
-  assert.equal(diag.source, 'DEMO');
-  assert.equal(diag.severity, 'high');
-  assert.match(diag.diseaseName, /Blast/i);
-  assert.ok(diag.organicTreatments.length > 0);
+  assert.equal(diag.available, false);
+  assert.equal(diag.source, 'UNAVAILABLE');
+  assert.deepEqual(diag.visibleSymptoms, []);
+  assert.deepEqual(diag.chemicalTreatments, []);
+  assert.ok(diag.followUpMonitoring.length >= 1);
 });
 
-test('deriveWeatherAlerts triggers heat, rain, wind, and storm warnings accurately', () => {
-  const alerts = deriveWeatherAlerts(
+test('deriveWeatherAlerts and computeSprayWindow identify storm, heat, rain, wind, and spraying conditions', () => {
+  const current = {
+    temperatureC: 41.5,
+    apparentTemperatureC: 44,
+    humidityPct: 45,
+    precipitationMm: 0,
+    windSpeedKmh: 24,
+    weatherCode: 95,
+    condition: 'Thunderstorm',
+    conditionIcon: 'storm' as const,
+    soilMoisture: 0.15,
+    observedAt: new Date().toISOString(),
+  };
+  const daily = [
     {
-      temperatureC: 41.5,
-      apparentTemperatureC: 44,
-      humidityPct: 45,
-      precipitationMm: 0,
-      windSpeedKmh: 24,
+      date: '2026-11-24',
+      dayLabel: 'Today',
+      tempMaxC: 42.5,
+      tempMinC: 27,
+      precipitationMm: 65,
+      precipitationProbPct: 90,
+      windMaxKmh: 30,
+      uvIndexMax: 9,
       weatherCode: 95,
       condition: 'Thunderstorm',
-      conditionIcon: 'storm',
-      soilMoisture: 0.15,
-      observedAt: new Date().toISOString(),
+      conditionIcon: 'storm' as const,
     },
-    [
-      {
-        date: '2026-11-24',
-        dayLabel: 'Today',
-        tempMaxC: 42.5,
-        tempMinC: 27,
-        precipitationMm: 65,
-        precipitationProbPct: 90,
-        windMaxKmh: 30,
-        uvIndexMax: 9,
-        weatherCode: 95,
-        condition: 'Thunderstorm',
-        conditionIcon: 'storm',
-      },
-    ]
-  );
+  ];
+  const alerts = deriveWeatherAlerts(current, daily);
   const titles = alerts.map((a) => a.title);
   assert.ok(titles.some((t) => t.includes('Thunderstorm')));
   assert.ok(titles.some((t) => t.includes('Heat Stress')));
   assert.ok(titles.some((t) => t.includes('Heavy Rainfall')));
   assert.ok(titles.some((t) => t.includes('Spray-Drift Wind')));
+
+  const spray = computeSprayWindow(current, daily);
+  assert.equal(spray.suitable, false);
 });
 
-test('computeDemoDecisionPlan & AgriBot return structured DEMO outputs', () => {
+test('computeDemoDecisionPlan & AgriBot support English, Hindi, and Gujarati with reasoning', () => {
   const plan = computeDemoDecisionPlan({
     farm: {
       name: 'East Plot',
@@ -178,25 +191,65 @@ test('computeDemoDecisionPlan & AgriBot return structured DEMO outputs', () => {
     recentDiseaseNote: 'None',
     farmerGoal: 'Improve cotton boll retention',
   });
-  assert.equal(plan.source, 'DEMO');
+  assert.equal(plan.source, 'RULE_BASELINE');
   assert.equal(plan.actionBlocks.length, 4);
+  assert.ok(plan.actionBlocks[0].reasoning.length > 5);
   assert.equal(plan.sevenDaySchedule.length, 7);
 
-  const chat = computeDemoAgriBotReply({
+  const chatEn = computeDemoAgriBotReply({
     message: 'How should I split Urea fertilizer?',
+    language: 'English',
     history: [],
   });
-  assert.equal(chat.source, 'DEMO');
-  assert.match(chat.reply, /Urea|Nitrogen/i);
+  assert.equal(chatEn.source, 'RULE_BASELINE');
+  assert.match(chatEn.reply, /Urea|Nitrogen/i);
+
+  const chatHi = computeDemoAgriBotReply({
+    message: 'यूरिया खाद कब डालें?',
+    language: 'Hindi',
+    history: [],
+  });
+  assert.match(chatHi.reply, /यूरिया/);
+
+  const chatGu = computeDemoAgriBotReply({
+    message: 'યુરિયા ખાતર ક્યારે આપવું?',
+    language: 'Gujarati',
+    history: [],
+  });
+  assert.match(chatGu.reply, /યુરિયા/);
 });
 
-test('validators for crop, yield, advisory, WMO codes and fallback weather behave reliably', () => {
-  assert.equal(validateCropInput({ nitrogen: 80, phosphorus: 40, potassium: 40, soilPh: 6.5, temperatureC: 28, rainfallMm: 600, humidityPct: 70, areaAcres: 2 }).valid, true);
-  assert.equal(validateYieldInput({ cropName: 'Wheat', areaAcres: 3, soilPh: 7.1, expectedRainfallMm: 100 }).valid, true);
-  assert.equal(validateAdvisoryInput({ title: 'Rain Alert', region: 'Gujarat', message: 'Clear bunds before Friday showers.' }).valid, true);
+test('validators for crop, yield, advisory, and WMO codes behave reliably', () => {
+  assert.equal(
+    validateCropInput({
+      nitrogen: 80,
+      phosphorus: 40,
+      potassium: 40,
+      soilPh: 6.5,
+      temperatureC: 28,
+      rainfallMm: 600,
+      humidityPct: 70,
+      areaAcres: 2,
+    }).valid,
+    true
+  );
+  assert.equal(
+    validateYieldInput({
+      cropName: 'Wheat',
+      areaAcres: 3,
+      soilPh: 7.1,
+      expectedRainfallMm: 100,
+    }).valid,
+    true
+  );
+  assert.equal(
+    validateAdvisoryInput({
+      title: 'Rain Alert',
+      region: 'Gujarat',
+      message: 'Clear bunds before Friday showers.',
+    }).valid,
+    true
+  );
   assert.equal(mapWmoWeatherCode(0).icon, 'sun');
   assert.equal(mapWmoWeatherCode(95).icon, 'storm');
-  const demoWeather = getFallbackDemoWeather('Anand, Gujarat', 22.56, 72.93);
-  assert.equal(demoWeather.source, 'DEMO');
-  assert.equal(demoWeather.daily.length, 7);
 });

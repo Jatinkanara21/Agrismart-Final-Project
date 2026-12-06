@@ -1,28 +1,48 @@
 import type { GeocodeResult, WeatherCurrent, WeatherDayForecast, WeatherReport } from '../src/types/agrismart.ts';
 import {
   clampNumber,
+  computeSprayWindow,
   deriveWeatherAlerts,
-  getFallbackDemoWeather,
   mapWmoWeatherCode,
 } from '../src/utils/agronomy.ts';
+import { INDIAN_STATES_AND_DISTRICTS } from '../src/data/indianLocations.ts';
 
 const OPEN_METEO_GEOCODE_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 const OPEN_METEO_FORECAST_URL = 'https://api.open-meteo.com/v1/forecast';
 
 const TIMEOUT_MS = Math.min(20000, Math.max(3000, Number(process.env.OPEN_METEO_TIMEOUT_MS) || 10000));
 
-const FALLBACK_SOUTH_ASIA_LOCATIONS: GeocodeResult[] = [
-  { name: 'Anand', admin1: 'Gujarat', country: 'India', latitude: 22.5645, longitude: 72.9289, label: 'Anand, Gujarat, India' },
-  { name: 'Ludhiana', admin1: 'Punjab', country: 'India', latitude: 30.901, longitude: 75.8573, label: 'Ludhiana, Punjab, India' },
-  { name: 'Nashik', admin1: 'Maharashtra', country: 'India', latitude: 19.9975, longitude: 73.7898, label: 'Nashik, Maharashtra, India' },
-  { name: 'Indore', admin1: 'Madhya Pradesh', country: 'India', latitude: 22.7196, longitude: 75.8577, label: 'Indore, Madhya Pradesh, India' },
-  { name: 'Thanjavur', admin1: 'Tamil Nadu', country: 'India', latitude: 10.787, longitude: 79.1378, label: 'Thanjavur, Tamil Nadu, India' },
-  { name: 'Karnal', admin1: 'Haryana', country: 'India', latitude: 29.6857, longitude: 76.9905, label: 'Karnal, Haryana, India' },
-  { name: 'Rajkot', admin1: 'Gujarat', country: 'India', latitude: 22.3039, longitude: 70.8022, label: 'Rajkot, Gujarat, India' },
-  { name: 'Guntur', admin1: 'Andhra Pradesh', country: 'India', latitude: 16.3067, longitude: 80.4365, label: 'Guntur, Andhra Pradesh, India' },
-];
+const weatherHealthState: {
+  lastStatus: 'ok' | 'error' | 'untested';
+  lastCheckedAt: string | null;
+  lastError: string | null;
+} = {
+  lastStatus: 'untested',
+  lastCheckedAt: null,
+  lastError: null,
+};
 
-export async function geocodeLocation(query: string): Promise<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DEMO' }> {
+export function getWeatherHealthStatus() {
+  return {
+    provider: 'Open-Meteo Live API',
+    ...weatherHealthState,
+  };
+}
+
+const INDIAN_DISTRICT_DIRECTORY: GeocodeResult[] = INDIAN_STATES_AND_DISTRICTS.flatMap((entry) =>
+  entry.districts.map((d) => ({
+    name: d.name,
+    admin1: entry.state,
+    country: 'India',
+    latitude: d.latitude,
+    longitude: d.longitude,
+    label: `${d.name}, ${entry.state}, India`,
+  }))
+);
+
+export async function geocodeLocation(
+  query: string
+): Promise<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }> {
   const cleaned = query.trim().slice(0, 80);
   if (cleaned.length < 2) {
     return { results: [], source: 'LIVE_OPEN_METEO' };
@@ -34,7 +54,7 @@ export async function geocodeLocation(query: string): Promise<{ results: Geocode
   try {
     const url = new URL(OPEN_METEO_GEOCODE_URL);
     url.searchParams.set('name', cleaned);
-    url.searchParams.set('count', '6');
+    url.searchParams.set('count', '8');
     url.searchParams.set('language', 'en');
     url.searchParams.set('format', 'json');
 
@@ -65,12 +85,12 @@ export async function geocodeLocation(query: string): Promise<{ results: Geocode
     return { results, source: 'LIVE_OPEN_METEO' };
   } catch {
     const lower = cleaned.toLowerCase();
-    const matched = FALLBACK_SOUTH_ASIA_LOCATIONS.filter((loc) =>
+    const matched = INDIAN_DISTRICT_DIRECTORY.filter((loc) =>
       loc.label.toLowerCase().includes(lower)
-    );
+    ).slice(0, 8);
     return {
-      results: matched.length > 0 ? matched : FALLBACK_SOUTH_ASIA_LOCATIONS.slice(0, 4),
-      source: 'DEMO',
+      results: matched,
+      source: 'DIRECTORY',
     };
   } finally {
     clearTimeout(timer);
@@ -107,7 +127,7 @@ export async function fetchLiveWeatherForecast(
 
     const res = await fetch(url.toString(), { signal: controller.signal });
     if (!res.ok) {
-      throw new Error(`Open-Meteo forecast HTTP ${res.status}`);
+      throw new Error(`Open-Meteo forecast returned HTTP ${res.status}.`);
     }
 
     const payload = (await res.json()) as {
@@ -137,7 +157,7 @@ export async function fetchLiveWeatherForecast(
     };
 
     if (!payload.current || !payload.daily?.time?.length) {
-      throw new Error('Incomplete weather payload from Open-Meteo.');
+      throw new Error('Incomplete weather payload received from Open-Meteo.');
     }
 
     const currentCode = Number(payload.current.weather_code ?? 0);
@@ -178,9 +198,17 @@ export async function fetchLiveWeatherForecast(
       };
     });
 
+    const fetchedAt = new Date().toISOString();
+    const spray = computeSprayWindow(current, daily);
+
+    weatherHealthState.lastStatus = 'ok';
+    weatherHealthState.lastCheckedAt = fetchedAt;
+    weatherHealthState.lastError = null;
+
     return {
       source: 'LIVE_OPEN_METEO',
-      providerLabel: 'Live Open-Meteo Meteorological Forecast',
+      providerLabel: 'Open-Meteo Meteorological API',
+      fetchedAt,
       locationLabel: safeLabel,
       latitude: safeLat,
       longitude: safeLon,
@@ -188,9 +216,20 @@ export async function fetchLiveWeatherForecast(
       current,
       daily,
       alerts: deriveWeatherAlerts(current, daily),
+      sprayWindowSuitable: spray.suitable,
+      sprayWindowSummary: spray.summary,
     };
-  } catch {
-    return getFallbackDemoWeather(safeLabel, safeLat, safeLon);
+  } catch (err) {
+    const message =
+      err instanceof Error && err.name === 'AbortError'
+        ? `Open-Meteo weather request timed out after ${Math.round(TIMEOUT_MS / 1000)}s.`
+        : err instanceof Error
+          ? err.message
+          : 'Unable to reach Open-Meteo weather service.';
+    weatherHealthState.lastStatus = 'error';
+    weatherHealthState.lastCheckedAt = new Date().toISOString();
+    weatherHealthState.lastError = message;
+    throw new Error(message);
   } finally {
     clearTimeout(timer);
   }

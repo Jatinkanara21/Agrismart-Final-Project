@@ -91,6 +91,8 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'ownerId', 'name', 'district', 'state', 'latitude', 'longitude',
           'areaAcres', 'soilType', 'irrigationType', 'season', 'currentCrop',
+          'sowingDate', 'expectedHarvestDate', 'soilTestDate', 'soilTestLab',
+          'lastIrrigationDate', 'lastFertilizerNote', 'previousHarvests',
           'nitrogen', 'phosphorus', 'potassium', 'soilPh', 'createdAt', 'updatedAt'
         ])
         && isValidId(data.id)
@@ -105,6 +107,13 @@ service cloud.firestore {
         && data.irrigationType in ['Canal', 'Borewell / Tubewell', 'Drip Irrigation', 'Sprinkler', 'Rainfed Only']
         && data.season in ['Kharif', 'Rabi', 'Zaid']
         && isValidOptionalString(data, 'currentCrop', 80)
+        && isValidOptionalString(data, 'sowingDate', 30)
+        && isValidOptionalString(data, 'expectedHarvestDate', 30)
+        && isValidOptionalString(data, 'soilTestDate', 30)
+        && isValidOptionalString(data, 'soilTestLab', 100)
+        && isValidOptionalString(data, 'lastIrrigationDate', 30)
+        && isValidOptionalString(data, 'lastFertilizerNote', 160)
+        && (!('previousHarvests' in data) || (data.previousHarvests is list && data.previousHarvests.size() <= 20))
         && isValidNumberRange(data.nitrogen, 0, 300)
         && isValidNumberRange(data.phosphorus, 0, 300)
         && isValidNumberRange(data.potassium, 0, 400)
@@ -127,7 +136,7 @@ service cloud.firestore {
         && isValidId(data.farmId)
         && isValidString(data.farmName, 1, 100)
         && data.moduleType in ['crop', 'disease', 'yield', 'decision']
-        && data.source in ['LIVE_OLLAMA', 'DEMO']
+        && data.source in ['LIVE_OLLAMA', 'RULE_BASELINE', 'DEMO', 'UNAVAILABLE']
         && isValidString(data.model, 1, 80)
         && isValidString(data.title, 2, 160)
         && isValidString(data.summary, 2, 1500)
@@ -151,7 +160,28 @@ service cloud.firestore {
         && isValidOptionalString(data, 'farmId', 128)
         && data.sender in ['user', 'assistant']
         && isValidString(data.content, 1, 4000)
-        && data.source in ['USER', 'LIVE_OLLAMA', 'DEMO']
+        && data.source in ['USER', 'LIVE_OLLAMA', 'RULE_BASELINE', 'DEMO']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidFarmActivity(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'farmId', 'farmName', 'activityType', 'date', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'farmId', 'farmName', 'activityType', 'date',
+          'cropName', 'summary', 'quantityNote', 'costInr', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && isValidId(data.farmId)
+        && isValidString(data.farmName, 1, 100)
+        && data.activityType in ['sowing', 'irrigation', 'fertilizer', 'spraying', 'harvest', 'soil_test', 'observation']
+        && isValidString(data.date, 4, 30)
+        && isValidOptionalString(data, 'cropName', 80)
+        && isValidString(data.summary, 2, 400)
+        && isValidOptionalString(data, 'quantityNote', 120)
+        && (!('costInr' in data) || isValidNumberRange(data.costInr, 0, 10000000))
         && data.createdAt is timestamp;
     }
 
@@ -257,6 +287,8 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'district', 'state', 'latitude', 'longitude', 'areaAcres',
               'soilType', 'irrigationType', 'season', 'currentCrop',
+              'sowingDate', 'expectedHarvestDate', 'soilTestDate', 'soilTestLab',
+              'lastIrrigationDate', 'lastFertilizerNote', 'previousHarvests',
               'nitrogen', 'phosphorus', 'potassium', 'soilPh', 'updatedAt'
             ])
           )
@@ -335,6 +367,24 @@ service cloud.firestore {
         ]);
 
       allow delete: if isVerified() && isValidId(advisoryId) && isAdmin();
+    }
+
+    // 7. Farming Activity Log (Owner Isolated, Relational Farm Check)
+    match /farmActivities/{activityId} {
+      allow get: if isValidId(activityId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
+
+      allow create: if isVerified()
+        && isValidId(activityId)
+        && isValidFarmActivity(incoming())
+        && incoming().id == activityId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && exists(/databases/$(database)/documents/farms/$(incoming().farmId))
+        && get(/databases/$(database)/documents/farms/$(incoming().farmId)).data.ownerId == request.auth.uid;
+
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(activityId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
   }
 }

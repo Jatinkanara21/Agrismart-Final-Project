@@ -48,6 +48,13 @@
         "irrigationType": { "type": "string", "enum": ["Canal", "Borewell / Tubewell", "Drip Irrigation", "Sprinkler", "Rainfed Only"] },
         "season": { "type": "string", "enum": ["Kharif", "Rabi", "Zaid"] },
         "currentCrop": { "type": "string", "maxLength": 80 },
+        "sowingDate": { "type": "string", "maxLength": 30 },
+        "expectedHarvestDate": { "type": "string", "maxLength": 30 },
+        "soilTestDate": { "type": "string", "maxLength": 30 },
+        "soilTestLab": { "type": "string", "maxLength": 100 },
+        "lastIrrigationDate": { "type": "string", "maxLength": 30 },
+        "lastFertilizerNote": { "type": "string", "maxLength": 160 },
+        "previousHarvests": { "type": "array" },
         "nitrogen": { "type": "number" },
         "phosphorus": { "type": "number" },
         "potassium": { "type": "number" },
@@ -67,7 +74,7 @@
         "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "farmName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "moduleType": { "type": "string", "enum": ["crop", "disease", "yield", "decision"] },
-        "source": { "type": "string", "enum": ["LIVE_OLLAMA", "DEMO"] },
+        "source": { "type": "string", "enum": ["LIVE_OLLAMA", "RULE_BASELINE", "DEMO", "UNAVAILABLE"] },
         "model": { "type": "string", "maxLength": 80 },
         "title": { "type": "string", "minLength": 2, "maxLength": 160 },
         "summary": { "type": "string", "minLength": 2, "maxLength": 1500 },
@@ -87,7 +94,7 @@
         "farmId": { "type": "string", "maxLength": 128 },
         "sender": { "type": "string", "enum": ["user", "assistant"] },
         "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
-        "source": { "type": "string", "enum": ["USER", "LIVE_OLLAMA", "DEMO"] },
+        "source": { "type": "string", "enum": ["USER", "LIVE_OLLAMA", "RULE_BASELINE", "DEMO"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "sender", "content", "source", "createdAt"]
@@ -110,6 +117,25 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "authorId", "authorName", "title", "region", "category", "severity", "message", "active", "createdAt", "updatedAt"]
+    },
+    "FarmActivityRecord": {
+      "title": "FarmActivityRecord",
+      "description": "Sowing, irrigation, fertilizer, spraying, soil test, or harvest activity logged for a farm plot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "farmName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "activityType": { "type": "string", "enum": ["sowing", "irrigation", "fertilizer", "spraying", "harvest", "soil_test", "observation"] },
+        "date": { "type": "string", "minLength": 4, "maxLength": 30 },
+        "cropName": { "type": "string", "maxLength": 80 },
+        "summary": { "type": "string", "minLength": 2, "maxLength": 400 },
+        "quantityNote": { "type": "string", "maxLength": 120 },
+        "costInr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "farmId", "farmName", "activityType", "date", "summary", "createdAt"]
     }
   },
   "firestore": {
@@ -136,6 +162,10 @@
     "/advisories/{advisoryId}": {
       "schema": { "$ref": "#/entities/RegionalAdvisory" },
       "description": "Regional farming advisories published by admins and readable by authenticated farmers."
+    },
+    "/farmActivities/{activityId}": {
+      "schema": { "$ref": "#/entities/FarmActivityRecord" },
+      "description": "Owner-isolated farm activity records for sowing, irrigation, fertilizer, spraying, and harvest logs."
     }
   }
 }

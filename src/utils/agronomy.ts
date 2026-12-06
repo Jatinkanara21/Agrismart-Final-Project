@@ -11,7 +11,6 @@ import type {
   DiseaseDetectionResponse,
   DiseaseInput,
   FarmPlot,
-  IrrigationType,
   RecommendedCrop,
   SoilType,
   WeatherAlert,
@@ -166,7 +165,7 @@ export function validateAdvisoryInput(input: {
   return { valid: Object.keys(errors).length === 0, errors };
 }
 
-// --- South Asian Crop Profile Knowledge Base (Deterministic DEMO Mode) ---
+// --- Indian Crop Profile Knowledge Base (Deterministic Rule Baseline Mode) ---
 
 interface CropAgronomyProfile {
   cropName: string;
@@ -178,9 +177,11 @@ interface CropAgronomyProfile {
   rainRange: [number, number];
   waterNeed: 'Low' | 'Moderate' | 'High';
   baseQuintalsPerAcre: number;
+  approxInrPerQuintal: number;
   sowingWindow: string;
   durationDays: string;
   fertilizerTip: string;
+  irrigationGuidance: string;
   fitNote: string;
 }
 
@@ -195,9 +196,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [750, 2200],
     waterNeed: 'High',
     baseQuintalsPerAcre: 19.5,
+    approxInrPerQuintal: 3200,
     sowingWindow: 'June 15 – July 25',
     durationDays: '125–140 days',
     fertilizerTip: 'Apply basal DAP + Potash before puddling, and split Urea in 3 doses at 21 and 42 days.',
+    irrigationGuidance: 'Maintain 2–5 cm shallow water during vegetative stage; drain 10 days before harvest.',
     fitNote: 'Thrives in warm Kharif humidity with canal or borewell water assurance.',
   },
   {
@@ -210,9 +213,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [450, 1100],
     waterNeed: 'Moderate',
     baseQuintalsPerAcre: 9.8,
+    approxInrPerQuintal: 7100,
     sowingWindow: 'May 20 – July 10',
     durationDays: '150–170 days',
     fertilizerTip: 'Use neem-coated Urea with 2% Magnesium Sulphate foliar spray during boll formation.',
+    irrigationGuidance: 'Avoid waterlogging; irrigate at square formation, flowering, and boll development.',
     fitNote: 'Deep moisture-retaining Black Cotton and Alluvial soils support strong boll retention.',
   },
   {
@@ -225,9 +230,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [400, 950],
     waterNeed: 'Low',
     baseQuintalsPerAcre: 8.6,
+    approxInrPerQuintal: 6400,
     sowingWindow: 'June 15 – July 15 (Kharif)',
     durationDays: '105–120 days',
     fertilizerTip: 'Apply Gypsum (200 kg/acre) at pegging stage for well-filled pods.',
+    irrigationGuidance: 'Critical moisture needed at pegging and pod development; avoid standing water.',
     fitNote: 'Fixes atmospheric nitrogen naturally and suits lighter well-drained soils.',
   },
   {
@@ -240,9 +247,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [50, 450],
     waterNeed: 'Moderate',
     baseQuintalsPerAcre: 18.2,
+    approxInrPerQuintal: 2425,
     sowingWindow: 'November 1 – November 30',
     durationDays: '115–130 days',
     fertilizerTip: 'Give first irrigation at Crown Root Initiation (21 days) alongside top-dressed Urea.',
+    irrigationGuidance: 'Schedule 4–5 irrigations at CRI (21d), tillering, jointing, flowering, and milk stage.',
     fitNote: 'Cool Rabi nights promote dense grain filling and strong market demand.',
   },
   {
@@ -255,9 +264,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [30, 350],
     waterNeed: 'Low',
     baseQuintalsPerAcre: 7.4,
+    approxInrPerQuintal: 5650,
     sowingWindow: 'October 10 – November 10',
     durationDays: '110–125 days',
     fertilizerTip: 'Include Sulphur (Single Super Phosphate) to raise seed oil content by 2–3%.',
+    irrigationGuidance: 'Requires only 2 irrigations: first at pre-flowering (30–35d) and second at siliqua filling.',
     fitNote: 'Low irrigation requirement makes Mustard dependable in winter with just 2–3 irrigations.',
   },
   {
@@ -270,9 +281,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [25, 300],
     waterNeed: 'Low',
     baseQuintalsPerAcre: 7.8,
+    approxInrPerQuintal: 5440,
     sowingWindow: 'October 15 – November 20',
     durationDays: '100–115 days',
     fertilizerTip: 'Treat seed with Rhizobium culture before sowing; avoid excess Nitrogen.',
+    irrigationGuidance: 'One light irrigation before flowering and one at pod filling if winter rains fail.',
     fitNote: 'Improves soil fertility for the next season and tolerates residual winter soil moisture.',
   },
   {
@@ -285,9 +298,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [150, 650],
     waterNeed: 'Low',
     baseQuintalsPerAcre: 4.5,
+    approxInrPerQuintal: 8558,
     sowingWindow: 'March 1 – April 10 (Zaid)',
     durationDays: '60–70 days',
     fertilizerTip: 'Basal DAP (40 kg/acre) plus 2% DAP spray at flowering boosts pod count.',
+    irrigationGuidance: 'Give light irrigations every 10–12 days in summer Zaid; stop before pod ripening.',
     fitNote: 'Short 65-day cycle fits summer Zaid gap between Rabi harvest and Monsoon sowing.',
   },
   {
@@ -300,9 +315,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [200, 650],
     waterNeed: 'Low',
     baseQuintalsPerAcre: 10.5,
+    approxInrPerQuintal: 2625,
     sowingWindow: 'June 20 – July 20 / March (Zaid)',
     durationDays: '75–85 days',
     fertilizerTip: 'Apply Zinc Sulphate (10 kg/acre) if light sandy soils show pale upper leaves.',
+    irrigationGuidance: 'Mostly rainfed in Kharif; give protective irrigation at earhead emergence during dry spells.',
     fitNote: 'Highly heat- and drought-resilient grain + valuable dry fodder for livestock.',
   },
   {
@@ -315,9 +332,11 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [350, 1000],
     waterNeed: 'Moderate',
     baseQuintalsPerAcre: 22.0,
+    approxInrPerQuintal: 2225,
     sowingWindow: 'June 15 – July 15 / Oct 20 – Nov 20',
     durationDays: '95–110 days',
     fertilizerTip: 'Never allow standing water in furrows; side-dress Urea at knee-high stage.',
+    irrigationGuidance: 'Critical stages are knee-high, tasseling, and silking; ensure ridge-furrow drainage.',
     fitNote: 'Versatile high-output cereal with steady poultry and dairy feed demand.',
   },
   {
@@ -330,12 +349,17 @@ const SOUTH_ASIA_CROPS: CropAgronomyProfile[] = [
     rainRange: [250, 900],
     waterNeed: 'Moderate',
     baseQuintalsPerAcre: 95.0,
+    approxInrPerQuintal: 1400,
     sowingWindow: 'Year-round nursery (best Aug–Nov)',
     durationDays: '110–130 days',
     fertilizerTip: 'Use drip fertigation with Calcium Nitrate to prevent blossom-end rot.',
-    fitNote: 'High per-acre income when paired with drip irrigation and mulching.',
+    irrigationGuidance: 'Drip irrigation every 2–3 days keeps soil moist without wetting lower foliage.',
+    fitNote: 'High per-acre output when paired with drip irrigation and mulching.',
   },
 ];
+
+export const CROP_LIMITATIONS_DISCLAIMER =
+  'Estimate only: Recommendations are generated from user-entered soil and weather values, not verified laboratory soil tests. Confirm local seed variety, spacing, and input doses with your district Krishi Vigyan Kendra (KVK) before major purchases.';
 
 export function computeDemoCropRecommendation(input: CropInput): CropRecommendationResponse {
   const scored: { profile: CropAgronomyProfile; score: number }[] = SOUTH_ASIA_CROPS.map(
@@ -369,7 +393,6 @@ export function computeDemoCropRecommendation(input: CropInput): CropRecommendat
         score += 5;
       }
 
-      // Bonus for NPK match
       if (crop.cropName.includes('Rice') || crop.cropName.includes('Wheat') || crop.cropName.includes('Maize')) {
         if (input.nitrogen >= 70) score += 4;
       } else if (crop.cropName.includes('Groundnut') || crop.cropName.includes('Chickpea') || crop.cropName.includes('Green Gram')) {
@@ -380,19 +403,23 @@ export function computeDemoCropRecommendation(input: CropInput): CropRecommendat
     }
   ).sort((a, b) => b.score - a.score);
 
-  const topThree: RecommendedCrop[] = scored.slice(0, 3).map(({ profile, score }) => ({
-    cropName: profile.cropName,
-    localName: profile.localName,
-    suitabilityScore: score,
-    expectedYieldQuintalsPerAcre: Number(
-      (profile.baseQuintalsPerAcre * (0.85 + (score / 100) * 0.25)).toFixed(1)
-    ),
-    waterNeed: profile.waterNeed,
-    sowingWindow: profile.sowingWindow,
-    durationDays: profile.durationDays,
-    whyItFits: `${profile.fitNote} Matched for ${input.soilType} soil (pH ${input.soilPh}) in ${input.season} season.`,
-    fertilizerTip: profile.fertilizerTip,
-  }));
+  const topThree: RecommendedCrop[] = scored.slice(0, 3).map(({ profile, score }) => {
+    const estYield = Number((profile.baseQuintalsPerAcre * (0.85 + (score / 100) * 0.25)).toFixed(1));
+    return {
+      cropName: profile.cropName,
+      localName: profile.localName,
+      suitabilityScore: score,
+      expectedYieldQuintalsPerAcre: estYield,
+      estimatedRevenueInrPerAcre: Math.round(estYield * profile.approxInrPerQuintal),
+      waterNeed: profile.waterNeed,
+      sowingWindow: profile.sowingWindow,
+      durationDays: profile.durationDays,
+      suitableConditions: `pH ${profile.phRange[0]}–${profile.phRange[1]}, ${profile.tempRange[0]}–${profile.tempRange[1]} °C, ${profile.preferredSoils.join('/')} soil`,
+      whyItFits: `${profile.fitNote} Matched for ${input.soilType} soil (pH ${input.soilPh}) in ${input.season} season.`,
+      fertilizerTip: profile.fertilizerTip,
+      irrigationGuidance: profile.irrigationGuidance,
+    };
+  });
 
   const phNote =
     input.soilPh < 6.0
@@ -407,11 +434,12 @@ export function computeDemoCropRecommendation(input: CropInput): CropRecommendat
       : 'Nitrogen reserves are adequate for early vegetative growth.';
 
   return {
-    source: 'DEMO',
-    model: 'agrismart-demo-agronomy-v1',
+    source: 'RULE_BASELINE',
+    model: 'agrismart-indian-agronomy-rules-v2',
     notice:
-      'DEMO Advisory Mode: OLLAMA_API_KEY is not configured on the server. Results are calculated by our deterministic South Asian agronomy rules, not live Ollama Cloud inference.',
-    summary: `For ${input.areaAcres} acres of ${input.soilType} soil in ${input.district || 'your district'} during ${input.season}, ${topThree[0].cropName} is the strongest match followed by ${topThree[1].cropName}.`,
+      'Rule-Based Agronomy Baseline: Live Ollama AI is not configured or unreachable, so these rankings come from deterministic Indian agronomy rules — not live AI inference.',
+    limitationsNote: CROP_LIMITATIONS_DISCLAIMER,
+    summary: `For ${input.areaAcres} acres of ${input.soilType} soil in ${input.district || 'your district'}, ${input.state || 'India'} during ${input.season}, ${topThree[0].cropName} is the highest rule-matched option followed by ${topThree[1].cropName}.`,
     soilHealthNote: `${phNote} ${npkNote}`,
     recommendations: topThree,
   };
@@ -425,24 +453,31 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
 
   let multiplier = 1.0;
   const limitingFactors: string[] = [];
+  const influencingFactors: string[] = [];
+  const riskIndicators: string[] = [];
   const improvementActions: string[] = [];
 
   if (input.soilPh < 5.8 || input.soilPh > 8.2) {
     multiplier -= 0.12;
     limitingFactors.push(`Soil pH (${input.soilPh}) is outside the optimal 6.0–7.8 band.`);
+    riskIndicators.push('Nutrient lock-up risk from suboptimal soil pH');
     improvementActions.push(
       input.soilPh < 5.8
         ? 'Apply agricultural lime at 150–200 kg/acre prior to land preparation.'
         : 'Add gypsum and organic compost (3–4 tonnes/acre) to reduce alkalinity.'
     );
+  } else {
+    influencingFactors.push(`Soil pH (${input.soilPh}) supports balanced nutrient uptake`);
   }
 
   if (input.nitrogen < 50) {
     multiplier -= 0.1;
     limitingFactors.push(`Low Nitrogen (${input.nitrogen} kg/ha) may restrict leaf canopy growth.`);
+    riskIndicators.push('Vegetative vigor deficit from low Nitrogen');
     improvementActions.push('Split nitrogen application in 2–3 doses using neem-coated Urea.');
   } else if (input.nitrogen >= 75) {
     multiplier += 0.05;
+    influencingFactors.push(`Adequate Nitrogen (${input.nitrogen} kg/ha) supports canopy growth`);
   }
 
   if (input.phosphorus < 25) {
@@ -453,26 +488,50 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
 
   if (input.irrigationType === 'Drip Irrigation') {
     multiplier += 0.12;
+    influencingFactors.push('Drip irrigation improves water-use efficiency and pod/grain uniformity');
   } else if (input.irrigationType === 'Canal' || input.irrigationType === 'Borewell / Tubewell') {
     multiplier += 0.04;
+    influencingFactors.push(`${input.irrigationType} provides reliable supplemental moisture`);
   } else if (input.irrigationType === 'Rainfed Only' && input.expectedRainfallMm < 400) {
     multiplier -= 0.18;
     limitingFactors.push(`Rainfed plot with limited expected rainfall (${input.expectedRainfallMm} mm).`);
+    riskIndicators.push('High moisture-stress risk during flowering/grain filling');
     improvementActions.push('Use crop residue mulching and ridge-furrow sowing to conserve moisture.');
   }
 
-  if (input.fertilizerLevel === 'Balanced') multiplier += 0.06;
-  if (input.fertilizerLevel === 'Intensive') multiplier += 0.09;
+  if (input.fertilizerLevel === 'Balanced') {
+    multiplier += 0.06;
+    influencingFactors.push('Balanced NPK fertilizer program');
+  }
+  if (input.fertilizerLevel === 'Intensive') {
+    multiplier += 0.09;
+    influencingFactors.push('Intensive fertilizer + micronutrient support');
+  }
   if (input.fertilizerLevel === 'Low') {
     multiplier -= 0.1;
     limitingFactors.push('Low fertilizer input limits peak grain/pod filling.');
+    riskIndicators.push('Sub-potential grain weight due to low nutrient supplementation');
     improvementActions.push('Adopt soil-test-based balanced NPK plus micronutrients (Zinc/Boron).');
   }
 
   if (matched && !matched.seasons.includes(input.season)) {
     multiplier -= 0.16;
-    limitingFactors.push(`${input.cropName} is off-season for ${input.season} in most South Asian belts.`);
+    limitingFactors.push(`${input.cropName} is off-season for ${input.season} in most Indian belts.`);
+    riskIndicators.push(`Off-season heat/cold mismatch for ${input.season}`);
     improvementActions.push(`Consider varieties specifically bred for ${input.season} planting.`);
+  }
+
+  // Blend lightly with farmer's historical harvest record if provided, while keeping both distinct
+  let historicalPerAcre: number | undefined;
+  let historicalTotal: number | undefined;
+  if (
+    typeof input.previousHarvestQuintalsPerAcre === 'number' &&
+    Number.isFinite(input.previousHarvestQuintalsPerAcre) &&
+    input.previousHarvestQuintalsPerAcre > 0
+  ) {
+    historicalPerAcre = Number(input.previousHarvestQuintalsPerAcre.toFixed(1));
+    historicalTotal = Number((historicalPerAcre * input.areaAcres).toFixed(1));
+    influencingFactors.push(`Previous recorded harvest baseline: ${historicalPerAcre} qtl/acre`);
   }
 
   if (improvementActions.length < 2) {
@@ -482,9 +541,16 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
   if (limitingFactors.length === 0) {
     limitingFactors.push('No major soil or irrigation bottlenecks detected for this configuration.');
   }
+  if (riskIndicators.length === 0) {
+    riskIndicators.push('Moderate seasonal weather variability (monsoon timing / heat waves)');
+  }
 
-  const perAcre = Number(clampNumber(basePerAcre * multiplier, 2.5, 160).toFixed(1));
+  const rulePerAcre = basePerAcre * multiplier;
+  const blendedPerAcre = historicalPerAcre ? rulePerAcre * 0.65 + historicalPerAcre * 0.35 : rulePerAcre;
+  const perAcre = Number(clampNumber(blendedPerAcre, 2.5, 160).toFixed(1));
+  const kgPerAcre = Math.round(perAcre * 100);
   const totalQuintals = Number((perAcre * input.areaAcres).toFixed(1));
+  const totalKg = Math.round(totalQuintals * 100);
   const totalTonnes = Number((totalQuintals / 10).toFixed(2));
   const lowRange = Number((totalQuintals * 0.88).toFixed(1));
   const highRange = Number((totalQuintals * 1.12).toFixed(1));
@@ -493,148 +559,107 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
     multiplier >= 1.03 ? 'Favorable' : multiplier >= 0.85 ? 'Moderate' : 'At Risk';
 
   return {
-    source: 'DEMO',
-    model: 'agrismart-demo-yield-v1',
+    source: 'RULE_BASELINE',
+    model: 'agrismart-indian-yield-rules-v2',
     notice:
-      'DEMO Advisory Mode: Calculated using South Asian crop baseline curves because OLLAMA_API_KEY is not configured. Do not treat as a live AI forecast.',
+      'Rule-Based Yield Baseline: Calculated using Indian crop baseline curves because live Ollama AI is unavailable. Actual yield depends on seed variety, rainfall distribution, and pest control.',
     cropName: input.cropName,
+    areaAcres: input.areaAcres,
     predictedQuintalsPerAcre: perAcre,
+    predictedKgPerAcre: kgPerAcre,
     predictedTotalQuintals: totalQuintals,
+    predictedTotalKg: totalKg,
     predictedTotalTonnes: totalTonnes,
     lowRangeQuintals: lowRange,
     highRangeQuintals: highRange,
+    ...(historicalPerAcre !== undefined ? { historicalQuintalsPerAcre: historicalPerAcre } : {}),
+    ...(historicalTotal !== undefined ? { historicalTotalQuintals: historicalTotal } : {}),
     outlook,
-    summary: `Estimated harvest for ${input.areaAcres} acres of ${input.cropName} (${input.season}) is ${totalQuintals} quintals (${perAcre} qtl/acre, or ${totalTonnes} metric tonnes).`,
+    summary: `Estimated future harvest for ${input.areaAcres} acres of ${input.cropName} (${input.season}) is ${totalQuintals} quintals (${totalKg.toLocaleString('en-IN')} kg / ${totalTonnes} t), or ${perAcre} qtl/acre (${kgPerAcre} kg/acre).`,
+    uncertaintyNote:
+      'Forecast is an agronomic estimate (±12% range) based on entered soil, irrigation, and rainfall inputs — not a guaranteed harvest contract.',
+    influencingFactors,
+    riskIndicators,
     limitingFactors,
     improvementActions,
   };
 }
 
-export function computeDemoDiseaseDiagnosis(input: DiseaseInput): DiseaseDetectionResponse {
-  const note = `${input.cropName} ${input.symptomsNote}`.toLowerCase();
-
-  let diseaseName = 'Early Leaf Spot / Blight (Sample Advisory)';
-  let scientificName = 'Alternaria solani / Cercospora spp.';
-  let severity: 'normal' | 'moderate' | 'high' = 'moderate';
-  let plainExplanation =
-    'Brown concentric rings with faint yellow edges typically indicate fungal leaf spot triggered by warm, humid mornings and leaf wetness.';
-  let visibleSymptoms = [
-    'Dark brown target-like spots starting on older lower leaves',
-    'Yellowing halo around leaf lesions',
-    'Gradual drying of leaf margins if left untreated',
-  ];
-  let organicTreatments = [
-    'Remove and destroy heavily spotted lower leaves away from the field.',
-    'Spray Neem Oil (3 ml/litre water + mild soap sticker) in the early morning.',
-    'Apply Trichoderma viride or Pseudomonas fluorescens bio-fungicide (5 g/litre) as foliar spray.',
-  ];
-  let chemicalTreatments = [
-    'Spray Mancozeb 75% WP (2.5 g/litre water) or Azoxystrobin 23% SC (1 ml/litre) — follow label safety interval.',
-    'Avoid spraying during high afternoon heat or wind speeds above 15 km/h.',
-  ];
-  let preventionSteps = [
-    'Irrigate at the root zone in the morning so foliage dries before evening.',
-    'Maintain proper plant spacing for airflow and rotate crops next season.',
-    'Use certified disease-free seed treated with Carbendazim or Trichoderma.',
-  ];
-  let urgentAction = 'Isolate affected patches and spray bio-fungicide within 48 hours before humidity spreads spores.';
-
-  if (note.includes('yellow') || note.includes('mosaic') || note.includes('curl') || note.includes('whitefly')) {
-    diseaseName = 'Leaf Curl / Mosaic Virus (Vector-Borne Sample Advisory)';
-    scientificName = 'Begomovirus (transmitted by Whitefly / Bemisia tabaci)';
-    severity = 'high';
-    plainExplanation =
-      'Upward curling, crinkling, and yellow-green mottling are classic signs of viral infection spread by whiteflies or aphids.';
-    visibleSymptoms = [
-      'Upward curling and thickening of young leaves',
-      'Yellow-green patchy mosaic pattern along leaf veins',
-      'Stunted plant tips and flower drop',
-    ];
-    organicTreatments = [
-      'Install 12–15 yellow sticky traps per acre immediately to trap whiteflies.',
-      'Uproot and bury severely curled plants to stop spread to healthy rows.',
-      'Spray Neem Seed Kernel Extract (NSKE 5%) at 5 ml/litre every 7 days.',
-    ];
-    chemicalTreatments = [
-      'Control whitefly vectors using Imidacloprid 17.8% SL (0.5 ml/litre) or Diafenthiuron 50% WP (1 g/litre) as per local KVK guidance.',
-    ];
-    urgentAction = 'Control whitefly vectors immediately with yellow sticky traps and remove heavily infected plants.';
-  } else if (note.includes('rust') || note.includes('orange') || note.includes('powder') || note.includes('white dust')) {
-    diseaseName = 'Powdery Mildew / Leaf Rust (Sample Advisory)';
-    scientificName = 'Puccinia spp. / Erysiphe spp.';
-    severity = 'moderate';
-    plainExplanation =
-      'Powdery white or rusty orange-brown pustules on leaves reduce photosynthesis and spread quickly on dry, breezy afternoons after cool dewy nights.';
-    visibleSymptoms = [
-      'Powdery white coating or orange-brown spore dust on leaf surfaces',
-      'Leaves turning pale yellow and curling inward',
-      'Reduced pod or grain size during flowering',
-    ];
-    organicTreatments = [
-      'Spray Wettable Sulphur (2 g/litre water) during cool morning hours.',
-      'Use diluted sour buttermilk (1:10 with water) as a traditional organic foliar suppressant.',
-    ];
-    chemicalTreatments = [
-      'Apply Propiconazole 25% EC (1 ml/litre) or Tebuconazole 25.9% EC (1 ml/litre) at first rust sign.',
-    ];
-    urgentAction = 'Apply Wettable Sulphur or recommended triazole spray before flowering stage.';
-  } else if (note.includes('blast') || note.includes('rice') || note.includes('paddy') || note.includes('spindle')) {
-    diseaseName = 'Rice Leaf Blast (Sample Advisory)';
-    scientificName = 'Magnaporthe oryzae';
-    severity = 'high';
-    plainExplanation =
-      'Diamond- or spindle-shaped spots with grey centres and brown borders appear rapidly when nitrogen is over-applied during humid monsoon nights.';
-    visibleSymptoms = [
-      'Spindle-shaped lesions with greyish-white centre and dark brown edge',
-      'Lesions merging to dry out leaf tips',
-      'Risk of neck blast at panicle emergence',
-    ];
-    organicTreatments = [
-      'Pause Urea top-dressing immediately until infection stabilizes.',
-      'Spray Pseudomonas fluorescens (10 g/litre water) twice at 10-day intervals.',
-    ];
-    chemicalTreatments = [
-      'Spray Tricyclazole 75% WP (0.6 g/litre water) or Isoprothiolane 40% EC (1.5 ml/litre) covering leaf sheaths.',
-    ];
-    urgentAction = 'Stop extra Urea immediately and protect panicles with a preventive blast spray.';
-  }
-
+export function computeDiseaseUnavailableResponse(
+  input: DiseaseInput,
+  reason: string
+): DiseaseDetectionResponse {
   return {
-    source: 'DEMO',
-    model: 'agrismart-demo-pathology-v1',
-    notice:
-      'DEMO Advisory Mode: Your photo was validated securely, but OLLAMA_API_KEY is not configured for live llama3.2-vision inspection. This advisory is matched from your crop and symptom notes for demonstration.',
-    diseaseName,
-    scientificName,
+    available: false,
+    source: 'UNAVAILABLE',
+    model: 'llama3.2-vision (unavailable)',
+    errorReason: reason,
+    notice: reason,
+    diseaseName: 'Visual AI Diagnosis Unavailable',
+    scientificName: 'Not analyzed',
     affectedCrop: input.cropName || 'Crop Leaf',
-    severity,
-    confidenceLabel: 'DEMO Advisory (Configure Ollama Cloud for live vision scan)',
-    plainExplanation,
-    visibleSymptoms,
-    organicTreatments,
-    chemicalTreatments,
-    preventionSteps,
-    urgentAction,
+    severity: 'moderate',
+    confidenceLabel: 'Unavailable — photo was not analyzed by Vision AI',
+    uncertaintyNote:
+      'No automated disease identification was performed because the configured Vision AI endpoint is unavailable or does not support image analysis. Do not apply chemical pesticides based solely on unverified guesses.',
+    plainExplanation:
+      'We could not inspect your leaf photo right now because live Llama 3.2 Vision is not connected. Please retry once the AI service is configured, or share a clear daylight photo with your local Krishi Vigyan Kendra (KVK) agronomist.',
+    visibleSymptoms: [],
+    organicTreatments: [],
+    chemicalTreatments: [],
+    preventionSteps: [
+      'Avoid overhead evening irrigation so leaf surfaces stay dry overnight.',
+      'Isolate or mark affected plants and inspect the underside of nearby leaves in daylight.',
+      'Ensure clean field tools and avoid walking from wet diseased patches into healthy rows.',
+    ],
+    followUpMonitoring: [
+      'Take a close-up photo in natural morning light against a plain background and retry.',
+      'Check if spots expand or spread to neighboring plants over the next 48 hours.',
+    ],
+    urgentAction: 'Retry when Vision AI is online, or consult your nearest KVK / agriculture officer before spraying.',
   };
 }
 
+export function computeDemoDiseaseDiagnosis(input: DiseaseInput): DiseaseDetectionResponse {
+  return computeDiseaseUnavailableResponse(
+    input,
+    'Llama 3.2 Vision is not configured on the server (OLLAMA_API_KEY missing). AgriSmart does not fabricate leaf disease diagnoses without real image analysis.'
+  );
+}
+
 export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanResponse {
-  const { farm, weatherSummary, recentDiseaseNote, farmerGoal } = input;
-  const hasDiseaseRisk = recentDiseaseNote && !recentDiseaseNote.toLowerCase().includes('none');
+  const { farm, weatherSummary, recentDiseaseNote, recentYieldNote, farmerGoal } = input;
+  const hasDiseaseRisk = Boolean(
+    recentDiseaseNote &&
+      !recentDiseaseNote.toLowerCase().includes('none') &&
+      !recentDiseaseNote.toLowerCase().includes('unavailable')
+  );
   const hotWeather = weatherSummary.toLowerCase().includes('heat') || weatherSummary.includes('38');
-  const heavyRain = weatherSummary.toLowerCase().includes('heavy rain') || weatherSummary.toLowerCase().includes('storm');
+  const heavyRain =
+    weatherSummary.toLowerCase().includes('heavy rain') || weatherSummary.toLowerCase().includes('storm');
 
   const riskLevel: 'normal' | 'moderate' | 'high' =
     heavyRain || hasDiseaseRisk ? 'high' : hotWeather ? 'moderate' : 'normal';
 
+  const riskIndicators: string[] = [];
+  if (heavyRain) riskIndicators.push('Heavy rainfall / waterlogging risk in current weather forecast');
+  if (hotWeather) riskIndicators.push('High-temperature evapotranspiration stress');
+  if (hasDiseaseRisk) riskIndicators.push(`Active pest/disease watch: ${recentDiseaseNote.slice(0, 80)}`);
+  if (farm.nitrogen < 55) riskIndicators.push(`Low baseline Nitrogen (${farm.nitrogen} kg/ha)`);
+  if (farm.soilPh < 6.0 || farm.soilPh > 7.9) riskIndicators.push(`Soil pH (${farm.soilPh}) outside neutral 6.0–7.8 band`);
+  if (riskIndicators.length === 0) riskIndicators.push('No acute field risk detected; maintain routine weekly scouting');
+
   return {
-    source: 'DEMO',
-    model: 'agrismart-demo-decision-v1',
+    source: 'RULE_BASELINE',
+    model: 'agrismart-indian-decision-rules-v2',
     notice:
-      'DEMO Decision Plan: Synthesized deterministically from your farm plot and weather data because OLLAMA_API_KEY is not set on the server.',
+      'Rule-Based Decision Plan: Generated deterministically from your saved farm profile, weather summary, and recent history because live Ollama AI is unavailable.',
+    uncertaintyNote:
+      'Recommendations synthesize your recorded field data and current weather. Verify spray chemical choices and dosages with a local KVK agronomist.',
     planTitle: `7-Day Field Action Plan — ${farm.name} (${farm.season})`,
-    executiveSummary: `Tailored for ${farm.areaAcres} acres of ${farm.soilType} soil (${farm.currentCrop || 'planned crop'}) in ${farm.district}, ${farm.state}. Primary focus: ${farmerGoal || 'protecting yield and balancing soil moisture'}. Weather context (${input.weatherSource === 'LIVE_OPEN_METEO' ? 'Live Open-Meteo' : 'DEMO'}): ${weatherSummary}`,
+    executiveSummary: `Synthesized for ${farm.areaAcres} acres of ${farm.soilType} soil (${farm.currentCrop || 'planned crop'}) in ${farm.district}, ${farm.state}. Focus: ${farmerGoal || 'protecting yield and balancing soil moisture'}. Weather (${input.weatherSource === 'LIVE_OPEN_METEO' ? 'Live Open-Meteo' : 'Unavailable'}): ${weatherSummary}${recentYieldNote ? ` Yield context: ${recentYieldNote}` : ''}`,
     riskLevel,
+    riskIndicators,
     actionBlocks: [
       {
         area: 'Irrigation Plan',
@@ -644,6 +669,11 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
           : hotWeather
             ? 'Shift irrigation to early morning (5:30–8:00 AM)'
             : `Maintain scheduled ${farm.irrigationType} moisture cycle`,
+        reasoning: heavyRain
+          ? 'Forecast shows heavy rain/storm risk; standing water damages root aeration.'
+          : hotWeather
+            ? 'Morning watering reduces evaporation loss and prevents midday root heat shock.'
+            : `Matched to ${farm.soilType} soil retention and ${farm.irrigationType} setup.`,
         steps: heavyRain
           ? [
               'Open perimeter bund outlets to prevent standing water for more than 12 hours.',
@@ -658,6 +688,10 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
         area: 'Fertilizer & Soil',
         priority: farm.nitrogen < 55 || farm.soilPh < 6 || farm.soilPh > 8 ? 'This Week' : 'Monitor',
         headline: `Balance NPK (${farm.nitrogen}-${farm.phosphorus}-${farm.potassium}) at pH ${farm.soilPh}`,
+        reasoning:
+          farm.nitrogen < 55
+            ? `Recorded Nitrogen (${farm.nitrogen} kg/ha) is below optimal threshold for vegetative growth.`
+            : `Current NPK (${farm.nitrogen}-${farm.phosphorus}-${farm.potassium}) and pH ${farm.soilPh} indicate maintenance nutrition.`,
         steps: [
           farm.nitrogen < 55
             ? 'Apply split neem-coated Urea top-dressing after light irrigation.'
@@ -671,8 +705,11 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
         area: 'Pest & Disease Watch',
         priority: hasDiseaseRisk ? 'Immediate' : 'Monitor',
         headline: hasDiseaseRisk
-          ? `Follow up on recent scan: ${recentDiseaseNote.slice(0, 70)}`
+          ? `Follow up on recent note: ${recentDiseaseNote.slice(0, 70)}`
           : 'Walk diagonal field rows twice this week for early leaf spots or sucking pests',
+        reasoning: hasDiseaseRisk
+          ? 'Prior disease/pest observation requires close 48-hour follow-up scouting.'
+          : 'Early trap monitoring catches whiteflies and fungal lesions before economic threshold.',
         steps: [
           'Inspect underside of young leaves at sunrise for whiteflies, aphids, or fungal spots.',
           'Install pheromone or yellow sticky traps (10–12/acre) before chemical spraying.',
@@ -683,6 +720,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
         area: 'Harvest & Market',
         priority: 'Monitor',
         headline: 'Track local APMC mandi rates and keep storage moisture below 12%',
+        reasoning: 'Comparing APMC/FPO quotes ahead of maturity improves net price realization in INR.',
         steps: [
           'Compare nearest APMC mandi and FPO buyer prices 10 days before harvest.',
           'Dry harvested grain on clean tarpaulin to avoid aflatoxin or fungal spoilage.',
@@ -694,7 +732,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
       { day: 'Day 2', task: 'Install/check sticky traps and review nutrient foliar needs.' },
       { day: 'Day 3', task: `Scheduled ${farm.irrigationType} check + weed clearing along bunds.` },
       { day: 'Day 4', task: 'Mid-week weather alert check before any fertilizer or bio-spray.' },
-      { day: 'Day 5', task: 'Record crop growth stage and update farm plot notes in AgriSmart.' },
+      { day: 'Day 5', task: 'Record crop growth stage and update farm activity log in AgriSmart.' },
       { day: 'Day 6', task: 'Check local mandi rates and input stock for next week.' },
       { day: 'Day 7', task: 'Weekly farm walk & review next week weather forecast.' },
     ],
@@ -704,29 +742,59 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
 export function computeDemoAgriBotReply(input: ChatRequestInput): ChatResponse {
   const q = input.message.toLowerCase();
   const ctx = input.farmContext;
+  const lang = input.language || 'English';
+
+  const disclaimer =
+    lang === 'Hindi'
+      ? '\n\n(नोट: यह सामान्य कृषि मार्गदर्शन है; रासायनिक छिड़काव से पहले अपने नजदीकी KVK विशेषज्ञ से पुष्टि करें।)'
+      : lang === 'Gujarati'
+        ? '\n\n(નોંધ: આ સામાન્ય કૃષિ માર્ગદર્શન છે; રાસાયણિક છંટકાવ પહેલાં નજીકના KVK નિષ્ણાતની સલાહ લો.)'
+        : '\n\nNote: This is general advisory guidance, not a guaranteed prescription. Confirm chemical doses with your local KVK officer.';
+
   const plotIntro = ctx
-    ? `For your plot "${ctx.name}" (${ctx.areaAcres} acres, ${ctx.soilType} soil, pH ${ctx.soilPh}, ${ctx.season} season in ${ctx.district}): `
+    ? lang === 'Hindi'
+      ? `आपके खेत "${ctx.name}" (${ctx.areaAcres} एकड़, ${ctx.soilType} मिट्टी, pH ${ctx.soilPh}, ${ctx.season} मौसम, ${ctx.district}) के लिए: `
+      : lang === 'Gujarati'
+        ? `તમારા ખેતર "${ctx.name}" (${ctx.areaAcres} એકર, ${ctx.soilType} જમીન, pH ${ctx.soilPh}, ${ctx.season} ઋતુ, ${ctx.district}) માટે: `
+        : `For your plot "${ctx.name}" (${ctx.areaAcres} acres, ${ctx.soilType} soil, pH ${ctx.soilPh}, ${ctx.season} season in ${ctx.district}): `
     : '';
 
   let reply = '';
 
-  if (q.includes('fertilizer') || q.includes('urea') || q.includes('dap') || q.includes('npk')) {
+  if (lang === 'Hindi') {
+    if (q.includes('urea') || q.includes('dap') || q.includes('fertilizer') || q.includes('खाद') || q.includes('यूरिया')) {
+      reply = `${plotIntro}यूरिया (नाइट्रोजन) को एक साथ न डालकर 2–3 बार में बांटकर दें—बुवाई पर DAP व पोटाश, 21–25 दिन पर पहली टॉप-ड्रेसिंग और 45 दिन पर दूसरी। मिट्टी की सेहत के लिए 2–3 टन प्रति एकड़ सड़ी गोबर की खाद (FYM) मिलाएं।`;
+    } else if (q.includes('water') || q.includes('irrigat') || q.includes('सिंचाई') || q.includes('पानी')) {
+      reply = `${plotIntro}सुबह 5:30 से 8:30 बजे के बीच सिंचाई करें ताकि वाष्पीकरण कम हो और पत्तियां रात में सूखी रहें। गैर-धान फसलों में 12 घंटे से अधिक पानी खड़ा न रहने दें।`;
+    } else {
+      reply = `${plotIntro}"${input.message.slice(0, 70)}" के लिए सलाह:\n1. अपनी मिट्टी के pH (${ctx ? ctx.soilPh : '7.0'}) और नमी के अनुसार खाद व बुवाई तय करें।\n2. छिड़काव से पहले लाइव मौसम और हवा की गति (15 km/h से कम) जांचें।\n3. नियमित खेत निरीक्षण और गतिविधि रिकॉर्ड रखें।`;
+    }
+  } else if (lang === 'Gujarati') {
+    if (q.includes('urea') || q.includes('dap') || q.includes('fertilizer') || q.includes('ખાતર') || q.includes('યુરિયા')) {
+      reply = `${plotIntro}યુરિયા (નાઇટ્રોજન) એકસાથે આપવાને બદલે 2–3 હપ્તામાં આપો—વાવણી સમયે DAP અને પોટાશ, 21–25 દિવસે પહેલો હપ્તો અને 45 દિવસે બીજો. જમીનની ફળદ્રુપતા માટે એકર દીઠ 2–3 ટન સડેલું છાણિયું ખાતર (FYM) ઉમેરો.`;
+    } else if (q.includes('water') || q.includes('irrigat') || q.includes('પિયત') || q.includes('પાણી')) {
+      reply = `${plotIntro}બાષ્પીભવન ઘટાડવા સવારે 5:30 થી 8:30 વાગ્યા વચ્ચે પિયત આપો જેથી રાત્રે પાંદડાં સૂકાં રહે અને ફૂગ ન લાગે. ડાંગર સિવાયના પાકોમાં 12 કલાકથી વધુ પાણી ભરાઈ ન રહે તે જુઓ.`;
+    } else {
+      reply = `${plotIntro}"${input.message.slice(0, 70)}" માટે માર્ગદર્શન:\n1. જમીનના pH (${ctx ? ctx.soilPh : '7.0'}) અને ભેજ પ્રમાણે ખાતર અને વાવણીનું આયોજન કરો.\n2. દવા છંટકાવ પહેલાં જીવંત હવામાન અને પવનની ગતિ (15 km/h થી ઓછી) તપાસો.\n3. ખેતરની નિયમિત નોંધ AgriSmart માં સાચવો.`;
+    }
+  } else if (q.includes('fertilizer') || q.includes('urea') || q.includes('dap') || q.includes('npk')) {
     reply = `${plotIntro}Always split Nitrogen (Urea) into 2–3 doses instead of dumping it all at once—basal at sowing, first top-dress at 21–25 days, and second at 45 days. Apply DAP and Potash at sowing near the root zone, and add 2–3 tonnes/acre of well-rotted FYM compost so roots absorb nutrients smoothly.`;
   } else if (q.includes('water') || q.includes('irrigat') || q.includes('drip') || q.includes('rain')) {
     reply = `${plotIntro}Water early in the morning (5:30–8:30 AM) to save up to 25% evaporation and keep leaves dry overnight so fungus cannot spread. Check soil 4 inches deep by hand—if it forms a soft ball that crumbles gently, moisture is sufficient. Never leave water standing for more than 12 hours in non-paddy crops.`;
   } else if (q.includes('pest') || q.includes('disease') || q.includes('spot') || q.includes('yellow') || q.includes('blight') || q.includes('insect')) {
-    reply = `${plotIntro}Start with Integrated Pest Management: remove heavily affected lower leaves, place 10–12 yellow sticky traps per acre, and spray Neem Oil (3 ml/litre water) in cool morning hours. If spots spread rapidly, upload a clear leaf photo in the Plant Disease Detection tab for targeted organic and chemical options.`;
+    reply = `${plotIntro}Start with Integrated Pest Management: remove heavily affected lower leaves, place 10–12 yellow sticky traps per acre, and spray Neem Oil (3 ml/litre water) in cool morning hours. If spots spread rapidly, upload a clear leaf photo in the Plant Disease Detection tab when Vision AI is active.`;
   } else if (q.includes('kharif') || q.includes('rabi') || q.includes('zaid') || q.includes('sow') || q.includes('crop')) {
-    reply = `${plotIntro}In South Asia, match your crop to season and water access: Kharif (June–Oct) favors Paddy, Cotton, Groundnut, Bajra, or Maize; Rabi (Nov–Mar) favors Wheat, Mustard, and Chickpea (Chana); Zaid (Mar–Jun) is ideal for short-duration Moong Dal, Bajra, or vegetables. Run the AI Crop Recommendation tab with your soil NPK for ranked quintals/acre estimates.`;
+    reply = `${plotIntro}Match your crop to Indian seasons and water access: Kharif (June–Oct) favors Paddy, Cotton, Groundnut, Bajra, or Maize; Rabi (Nov–Mar) favors Wheat, Mustard, and Chickpea (Chana); Zaid (Mar–Jun) suits short-duration Moong Dal, Bajra, or vegetables. Use the Crop Advisor tab for ranked quintals/acre estimates.`;
   } else {
-    reply = `${plotIntro}Here is practical guidance for "${input.message.slice(0, 80)}":\n1. Base sowing and fertilizer doses on your current soil pH (${ctx ? ctx.soilPh : '6.8'}) and moisture.\n2. Check the live Weather Forecast tab before spraying or irrigating.\n3. Keep weekly field notes so AgriSmart can track seasonal yield progress.\n\nAsk me specifically about fertilizer schedules, irrigation timing, pest control, or Kharif/Rabi crop selection!`;
+    reply = `${plotIntro}Here is practical guidance for "${input.message.slice(0, 80)}":\n1. Base sowing and fertilizer doses on your current soil pH (${ctx ? ctx.soilPh : '6.8'}) and moisture.\n2. Check the live Weather Forecast tab before spraying or irrigating.\n3. Keep weekly field activity records so AgriSmart can track seasonal yield progress.`;
   }
 
   return {
-    source: 'DEMO',
-    model: 'agrismart-demo-chat-v1',
-    notice: 'DEMO Advisory Mode: Configure OLLAMA_API_KEY on the server to chat with live Ollama Cloud qwen2.5.',
-    reply,
+    source: 'RULE_BASELINE',
+    model: 'agrismart-offline-advisor-v2',
+    notice:
+      'Offline Advisory Mode: Live Ollama AI is not connected on the server. Showing rule-based guidance — configure OLLAMA_API_KEY for live Llama 3.2 / Qwen 2.5 responses.',
+    reply: `${reply}${disclaimer}`,
   };
 }
 
@@ -746,6 +814,44 @@ export function mapWmoWeatherCode(code: number): {
   return { condition: 'Variable Clouds', icon: 'partly-cloudy' };
 }
 
+export function computeSprayWindow(
+  current: WeatherCurrent,
+  daily: WeatherDayForecast[]
+): { suitable: boolean; summary: string } {
+  const today = daily[0];
+  const rainToday = today?.precipitationMm ?? current.precipitationMm;
+  const rainProb = today?.precipitationProbPct ?? 0;
+
+  if (current.conditionIcon === 'storm' || current.precipitationMm > 0.5) {
+    return {
+      suitable: false,
+      summary: 'Unsuitable for spraying right now due to active rain or storm risk — wash-off likely.',
+    };
+  }
+  if (current.windSpeedKmh >= 15) {
+    return {
+      suitable: false,
+      summary: `Unsuitable for spraying (${current.windSpeedKmh} km/h wind causes spray drift). Wait for calm morning/evening winds below 15 km/h.`,
+    };
+  }
+  if (rainToday >= 5 || rainProb >= 60) {
+    return {
+      suitable: false,
+      summary: `Hold foliar sprays today (${rainProb}% rain chance, ${rainToday} mm expected). Wait for a 6-hour dry window.`,
+    };
+  }
+  if (current.temperatureC >= 36) {
+    return {
+      suitable: false,
+      summary: `Too hot for midday spraying (${current.temperatureC} °C). Spray only between 6:00–8:30 AM or after 5:00 PM.`,
+    };
+  }
+  return {
+    suitable: true,
+    summary: `Suitable spraying conditions (${current.windSpeedKmh} km/h wind, ${current.temperatureC} °C, low wash-off risk). Prefer early morning or late afternoon.`,
+  };
+}
+
 export function deriveWeatherAlerts(
   current: WeatherCurrent,
   daily: WeatherDayForecast[]
@@ -755,6 +861,7 @@ export function deriveWeatherAlerts(
   const maxTemp3d = Math.max(current.temperatureC, ...next3Days.map((d) => d.tempMaxC));
   const minTemp3d = Math.min(current.temperatureC, ...next3Days.map((d) => d.tempMinC));
   const maxRainDay = Math.max(...next3Days.map((d) => d.precipitationMm), 0);
+  const rainSum3d = next3Days.reduce((s, d) => s + d.precipitationMm, 0);
   const maxWind = Math.max(current.windSpeedKmh, ...next3Days.map((d) => d.windMaxKmh));
   const hasStorm = next3Days.some((d) => d.conditionIcon === 'storm') || current.conditionIcon === 'storm';
 
@@ -762,6 +869,7 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_storm',
       severity: 'critical',
+      category: 'rainfall',
       title: 'Thunderstorm & Squall Watch',
       action: 'Postpone spraying and harvesting; secure nursery shade nets and clear drainage bunds.',
       metric: 'Storm forecast in 72h',
@@ -772,7 +880,8 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_heat',
       severity: maxTemp3d >= 42 ? 'critical' : 'warning',
-      title: 'Heat Stress Warning',
+      category: 'heat',
+      title: 'Heat Stress & Irrigation Alert',
       action: 'Irrigate early morning (5:30–8:00 AM) and apply straw mulching to cool root zones.',
       metric: `Peak ${maxTemp3d.toFixed(1)} °C`,
     });
@@ -782,9 +891,19 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_rain',
       severity: maxRainDay >= 60 ? 'critical' : 'warning',
-      title: 'Heavy Rainfall & Waterlogging Risk',
-      action: 'Delay fertilizer top-dressing and open field drainage outlets before heavy showers arrive.',
+      category: 'rainfall',
+      title: 'Heavy Rainfall & Waterlogging Warning',
+      action: 'Delay irrigation and fertilizer top-dressing; open field drainage outlets before heavy showers arrive.',
       metric: `Up to ${maxRainDay.toFixed(1)} mm/day`,
+    });
+  } else if (rainSum3d < 2 && maxTemp3d >= 30) {
+    alerts.push({
+      id: 'alert_irrigation',
+      severity: 'info',
+      category: 'irrigation',
+      title: 'Dry Spell Irrigation Advisory',
+      action: 'Minimal rain forecast over the next 72 hours. Check topsoil moisture at 4-inch depth and schedule morning irrigation.',
+      metric: `${rainSum3d.toFixed(1)} mm / 3 days`,
     });
   }
 
@@ -792,9 +911,20 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_wind',
       severity: 'warning',
+      category: 'spraying',
       title: 'High Spray-Drift Wind Advisory',
       action: 'Avoid pesticide or foliar spraying during windy hours; spray only below 15 km/h wind.',
       metric: `Gusts ${maxWind.toFixed(0)} km/h`,
+    });
+  } else {
+    const spray = computeSprayWindow(current, daily);
+    alerts.push({
+      id: 'alert_spray_window',
+      severity: spray.suitable ? 'info' : 'warning',
+      category: 'spraying',
+      title: spray.suitable ? 'Suitable Spraying Conditions' : 'Spraying Caution',
+      action: spray.summary,
+      metric: `${current.windSpeedKmh.toFixed(0)} km/h wind`,
     });
   }
 
@@ -802,6 +932,7 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_fungal',
       severity: 'warning',
+      category: 'disease',
       title: 'Elevated Fungal & Blight Humidity',
       action: 'Inspect lower leaves for blight or rust spots; avoid evening overhead watering.',
       metric: `${current.humidityPct}% humidity`,
@@ -812,6 +943,7 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_cold',
       severity: 'warning',
+      category: 'frost',
       title: 'Cold Night / Frost Watch',
       action: 'Give light evening irrigation to protect tender Rabi seedlings and vegetable nurseries.',
       metric: `Low ${minTemp3d.toFixed(1)} °C`,
@@ -822,6 +954,7 @@ export function deriveWeatherAlerts(
     alerts.push({
       id: 'alert_clear',
       severity: 'info',
+      category: 'general',
       title: 'Favorable Field Window',
       action: 'Conditions are suitable for routine scouting, weeding, and scheduled morning irrigation.',
       metric: `${current.temperatureC.toFixed(1)} °C · ${current.windSpeedKmh.toFixed(0)} km/h wind`,
@@ -879,11 +1012,14 @@ export function getFallbackDemoWeather(
     };
   });
 
+  const spray = computeSprayWindow(current, daily);
+
   return {
     source: 'DEMO',
-    providerLabel: 'DEMO Sample Weather (Live Open-Meteo unreachable)',
+    providerLabel: 'Offline Sample Weather (Open-Meteo unreachable)',
+    fetchedAt: now.toISOString(),
     notice:
-      'DEMO Weather Fallback: Could not reach Open-Meteo live servers right now. Figures below are clearly marked DEMO sample data — do not rely on them as live weather.',
+      'DEMO Weather Fallback: Could not reach Open-Meteo live servers right now. Figures below are marked DEMO sample data — do not rely on them as live weather.',
     locationLabel,
     latitude,
     longitude,
@@ -891,5 +1027,7 @@ export function getFallbackDemoWeather(
     current,
     daily,
     alerts: deriveWeatherAlerts(current, daily),
+    sprayWindowSuitable: spray.suitable,
+    sprayWindowSummary: spray.summary,
   };
 }

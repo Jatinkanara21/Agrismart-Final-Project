@@ -1,5 +1,16 @@
 import React, { useRef, useState } from 'react';
-import { AlertTriangle, Check, Leaf, ShieldCheck, Sparkles, Upload } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  Check,
+  Eye,
+  Info,
+  Leaf,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import { useAgri } from '../../context/AgriContext';
 import { apiClient } from '../../lib/apiClient';
 import { validateImageUpload } from '../../utils/agronomy';
@@ -19,70 +30,10 @@ const COMMON_CROPS = [
   'Chilli',
 ];
 
-function createSampleLeafPngDataUrl(): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = 480;
-  canvas.height = 360;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-
-  // Soft soil backdrop
-  ctx.fillStyle = '#E8EFE4';
-  ctx.fillRect(0, 0, 480, 360);
-
-  // Leaf silhouette
-  ctx.save();
-  ctx.translate(240, 185);
-  ctx.rotate(-0.22);
-  ctx.beginPath();
-  ctx.moveTo(-165, 10);
-  ctx.bezierCurveTo(-90, -110, 95, -110, 170, 0);
-  ctx.bezierCurveTo(95, 110, -90, 110, -165, 10);
-  ctx.closePath();
-  ctx.fillStyle = '#3B7A4A';
-  ctx.fill();
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = '#255632';
-  ctx.stroke();
-
-  // Midrib vein
-  ctx.beginPath();
-  ctx.moveTo(-155, 8);
-  ctx.lineTo(155, 0);
-  ctx.strokeStyle = '#7BB27E';
-  ctx.lineWidth = 4;
-  ctx.stroke();
-
-  // Simulated early blight concentric lesions for diagnostic sample testing
-  const spots = [
-    { x: -45, y: -22, r: 20 },
-    { x: 38, y: 18, r: 24 },
-    { x: -12, y: 36, r: 15 },
-    { x: 76, y: -25, r: 16 },
-  ];
-  for (const s of spots) {
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r + 6, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(222, 198, 72, 0.72)';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-    ctx.fillStyle = '#6B3E26';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(s.x, s.y, s.r * 0.52, 0, Math.PI * 2);
-    ctx.strokeStyle = '#3F2212';
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  }
-  ctx.restore();
-
-  return canvas.toDataURL('image/png');
-}
-
 export function DiseaseDetectionModule() {
   const { activeFarm, saveAnalysis } = useAgri();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
 
   const [cropName, setCropName] = useState(activeFarm?.currentCrop || 'Tomato');
   const [symptomsNote, setSymptomsNote] = useState('');
@@ -96,10 +47,9 @@ export function DiseaseDetectionModule() {
   const [result, setResult] = useState<DiseaseDetectionResponse | null>(null);
   const [savedFlag, setSavedFlag] = useState(false);
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelected = (file: File | undefined) => {
     setFileError(null);
     setApiError(null);
-    const file = e.target.files?.[0];
     if (!file) return;
 
     const check = validateImageUpload(file.type, file.size);
@@ -123,24 +73,12 @@ export function DiseaseDetectionModule() {
     reader.readAsDataURL(file);
   };
 
-  const handleLoadSamplePhoto = () => {
-    setFileError(null);
-    setApiError(null);
-    const dataUrl = createSampleLeafPngDataUrl();
-    setPreviewUrl(dataUrl);
-    setMimeType('image/png');
-    setFileName('sample_early_blight_leaf.png');
-    setCropName('Tomato');
-    setSymptomsNote('Brown concentric spots with yellow halo on lower leaves');
-  };
-
-  const handleAnalyze = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const runInspection = async () => {
     setApiError(null);
     setSavedFlag(false);
 
     if (!previewUrl || !mimeType) {
-      setFileError('Please upload a leaf photo (or tap Load Sample Leaf Photo) first.');
+      setFileError('Please upload or capture a crop leaf photo first.');
       return;
     }
 
@@ -149,14 +87,14 @@ export function DiseaseDetectionModule() {
       const response = await apiClient.detectDisease({
         imageBase64: previewUrl,
         mimeType,
-        fileName: fileName || 'leaf.png',
+        fileName: fileName || 'leaf.jpg',
         cropName,
         symptomsNote,
         district: activeFarm?.district,
         season: activeFarm?.season,
       });
       setResult(response);
-      if (activeFarm) {
+      if (response.available && activeFarm) {
         await saveAnalysis({
           farmId: activeFarm.id,
           farmName: activeFarm.name,
@@ -168,6 +106,7 @@ export function DiseaseDetectionModule() {
           severity: response.severity,
           highlights: [
             `Severity: ${response.severity}`,
+            `Confidence: ${response.confidenceLabel}`,
             ...response.organicTreatments.slice(0, 2),
           ],
         });
@@ -180,50 +119,64 @@ export function DiseaseDetectionModule() {
     }
   };
 
+  const handleAnalyze = (e: React.FormEvent) => {
+    e.preventDefault();
+    void runInspection();
+  };
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-2xl font-bold text-[#17211A]">Plant Disease Detection</h2>
         <p className="text-sm text-[#526157] mt-1">
-          Upload a clear daylight photo of an affected leaf (JPEG, PNG, or WebP up to 5 MB) for
-          organic and chemical care guidance.
+          Upload or capture a clear daylight leaf photograph (JPEG, PNG, or WebP up to 5 MB) for
+          Llama 3.2 Vision inspection.
         </p>
       </div>
 
       <div className="grid lg:grid-cols-12 gap-6 items-start">
         <form
           onSubmit={handleAnalyze}
-          className="lg:col-span-5 bg-white border border-[#DCE3D7] rounded-3xl p-5 sm:p-6 space-y-4"
+          className="lg:col-span-5 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4"
         >
-          {/* Upload Dropzone */}
           <div>
             <label htmlFor="leaf-photo-input" className="block text-xs font-semibold text-[#17211A] mb-1.5">
-              Leaf Photo Upload
+              Leaf Photograph Upload / Camera
             </label>
             <input
               ref={fileInputRef}
               id="leaf-photo-input"
               type="file"
               accept="image/jpeg,image/png,image/webp"
-              onChange={handleFileChange}
+              onChange={(e) => handleFileSelected(e.target.files?.[0])}
               className="sr-only"
             />
-            <div className="rounded-2xl border border-dashed border-[#B7C7B0] bg-[#F6F7F4] p-4 text-center space-y-3">
+            <input
+              ref={cameraInputRef}
+              id="leaf-camera-input"
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              capture="environment"
+              onChange={(e) => handleFileSelected(e.target.files?.[0])}
+              className="sr-only"
+            />
+
+            <div className="rounded-2xl border border-dashed border-[#A7BBA0] bg-[#F5F8F3] p-4 text-center space-y-3">
               {previewUrl ? (
                 <div className="space-y-2">
                   <img
                     src={previewUrl}
                     alt={`Uploaded leaf sample for ${cropName}`}
                     referrerPolicy="no-referrer"
-                    className="w-full h-48 object-cover rounded-xl border border-[#DCE3D7]"
+                    className="w-full h-48 object-cover rounded-xl border border-[#D7E2D2]"
                   />
                   <p className="text-xs text-[#526157] truncate">{fileName}</p>
                 </div>
               ) : (
                 <div className="py-5 space-y-2">
-                  <Upload className="w-7 h-7 text-[#1B5E3C] mx-auto" aria-hidden="true" />
+                  <Upload className="w-7 h-7 text-[#166534] mx-auto" aria-hidden="true" />
                   <p className="text-sm font-semibold text-[#17211A]">
-                    Select a crop leaf photo
+                    Upload or capture a leaf photo
                   </p>
                   <p className="text-xs text-[#526157]">JPEG, PNG, or WebP · Max 5 MB</p>
                 </div>
@@ -233,31 +186,33 @@ export function DiseaseDetectionModule() {
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#DCE3D7] bg-white text-xs font-semibold text-[#17211A] hover:border-[#1B5E3C] transition-colors whitespace-nowrap"
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-white text-xs font-semibold text-[#17211A] hover:border-[#166534] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  {previewUrl ? 'Choose Different Photo' : 'Browse Photo'}
+                  <Upload className="w-3.5 h-3.5" aria-hidden="true" />
+                  {previewUrl ? 'Change Photo' : 'Browse Photo'}
                 </button>
                 <button
                   type="button"
-                  onClick={handleLoadSamplePhoto}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#DCE3D7] bg-[#E7F2EC] text-xs font-semibold text-[#14482D] hover:bg-[#D8EBDF] transition-colors whitespace-nowrap"
+                  onClick={() => cameraInputRef.current?.click()}
+                  className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-[#DCFCE7] text-xs font-semibold text-[#14532D] hover:bg-[#BBF7D0] transition-colors inline-flex items-center gap-1.5 whitespace-nowrap"
                 >
-                  Load Sample Leaf Photo
+                  <Camera className="w-3.5 h-3.5" aria-hidden="true" />
+                  Use Camera
                 </button>
               </div>
             </div>
-            {fileError && <p className="text-xs text-red-700 mt-1.5">{fileError}</p>}
+            {fileError && <p className="text-xs text-[#DC2626] mt-1.5">{fileError}</p>}
           </div>
 
           <div>
             <label htmlFor="disease-crop" className="block text-xs font-semibold text-[#17211A] mb-1">
-              Crop Name
+              Crop Name (optional hint)
             </label>
             <select
               id="disease-crop"
               value={cropName}
               onChange={(e) => setCropName(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-[#DCE3D7] bg-[#F6F7F4] text-sm focus:outline-none focus:border-[#1B5E3C]"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534]"
             >
               {COMMON_CROPS.map((c) => (
                 <option key={c} value={c}>
@@ -269,7 +224,7 @@ export function DiseaseDetectionModule() {
 
           <div>
             <label htmlFor="disease-notes" className="block text-xs font-semibold text-[#17211A] mb-1">
-              What do you notice? (optional)
+              What do you observe on the plant? (optional)
             </label>
             <textarea
               id="disease-notes"
@@ -277,35 +232,34 @@ export function DiseaseDetectionModule() {
               value={symptomsNote}
               onChange={(e) => setSymptomsNote(e.target.value)}
               placeholder="e.g. Yellow curling leaves, white powder on underside, or brown rings on lower leaves"
-              className="w-full px-3 py-2.5 rounded-xl border border-[#DCE3D7] bg-white text-sm focus:outline-none focus:border-[#1B5E3C]"
+              className="w-full px-3 py-2.5 rounded-xl border border-[#D7E2D2] bg-white text-sm focus:outline-none focus:border-[#166534]"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B5E3C] text-white text-sm font-semibold hover:bg-[#14482D] transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
+            className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#166534] text-white text-sm font-semibold hover:bg-[#14532D] transition-colors flex items-center justify-center gap-2 disabled:opacity-60"
           >
             <Leaf className="w-4 h-4" aria-hidden="true" />
-            {loading ? 'Scanning leaf photo...' : 'Diagnose Plant Leaf'}
+            {loading ? 'Inspecting leaf photograph...' : 'Analyze Leaf Photo'}
           </button>
         </form>
 
         {/* Diagnosis Result */}
         <div className="lg:col-span-7 space-y-4">
-          {apiError && <ErrorAlert message={apiError} />}
+          {apiError && <ErrorAlert message={apiError} onRetry={() => void runInspection()} />}
           {loading && <SkeletonRows count={3} />}
 
           {!loading && !result && (
-            <div className="bg-white border border-[#DCE3D7] rounded-3xl p-8 text-center space-y-2.5">
-              <Leaf className="w-8 h-8 text-[#1B5E3C] mx-auto" aria-hidden="true" />
+            <div className="bg-white border border-[#D7E2D2] rounded-3xl p-8 text-center space-y-2.5">
+              <Leaf className="w-8 h-8 text-[#166534] mx-auto" aria-hidden="true" />
               <h3 className="font-display text-lg font-bold text-[#17211A]">
-                Photo-based leaf health diagnosis
+                Photo-based plant disease inspection
               </h3>
               <p className="text-sm text-[#526157] max-w-md mx-auto leading-relaxed">
-                Take a close-up daylight photo of a single affected leaf or tap{' '}
-                <strong className="text-[#17211A]">Load Sample Leaf Photo</strong> to test the
-                diagnosis workflow immediately.
+                Take a close-up photo of an affected leaf in natural daylight. AgriSmart uses Llama
+                3.2 Vision when configured and never fabricates results if Vision AI is offline.
               </p>
             </div>
           )}
@@ -318,80 +272,164 @@ export function DiseaseDetectionModule() {
                 notice={result.notice}
               />
 
-              <section className="bg-white border border-[#DCE3D7] rounded-3xl p-5 sm:p-6 space-y-4">
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <p className="text-xs text-[#526157]">
-                      {result.affectedCrop} · {result.scientificName}
-                    </p>
-                    <h3 className="font-display text-xl font-bold text-[#17211A] mt-0.5">
-                      {result.diseaseName}
-                    </h3>
-                  </div>
-                  <div className="text-right">
-                    <span
-                      className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase ${
-                        result.severity === 'high'
-                          ? 'text-red-700'
-                          : result.severity === 'moderate'
-                            ? 'text-[#B45309]'
-                            : 'text-[#15803D]'
-                      }`}
+              {!result.available ? (
+                <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h3 className="font-display text-lg font-bold text-[#17211A]">
+                        {result.diseaseName}
+                      </h3>
+                      <p className="text-xs text-[#526157] mt-0.5">{result.confidenceLabel}</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void runInspection()}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-xs font-semibold text-[#166534] hover:border-[#166534] inline-flex items-center gap-1.5 shrink-0"
                     >
-                      <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                      {result.severity} severity
-                    </span>
-                    {savedFlag && (
-                      <p className="text-xs text-[#15803D] font-medium flex items-center justify-end gap-1 mt-0.5">
-                        <Check className="w-3 h-3" aria-hidden="true" />
-                        Saved to history
+                      <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                      Retry Analysis
+                    </button>
+                  </div>
+
+                  <p className="text-sm text-[#17211A] leading-relaxed">{result.plainExplanation}</p>
+
+                  {result.uncertaintyNote && (
+                    <div className="rounded-xl bg-amber-50 border border-[#F59E0B]/40 p-3.5 text-xs text-[#92400E] flex items-start gap-2">
+                      <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{result.uncertaintyNote}</span>
+                    </div>
+                  )}
+
+                  <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#E9EFE6]">
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-[#14532D]">Safe Field Precautions</h4>
+                      <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
+                        {result.preventionSteps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-[#17211A]">Follow-Up Monitoring</h4>
+                      <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
+                        {result.followUpMonitoring.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+              ) : (
+                <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
+                    <div>
+                      <p className="text-xs text-[#526157]">
+                        Plant: <strong className="text-[#17211A]">{result.affectedCrop}</strong> ·{' '}
+                        {result.scientificName}
                       </p>
-                    )}
+                      <h3 className="font-display text-xl font-bold text-[#17211A] mt-0.5">
+                        {result.diseaseName}
+                      </h3>
+                      <p className="text-xs text-[#526157] mt-0.5">
+                        Confidence: <strong className="text-[#17211A]">{result.confidenceLabel}</strong>
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-bold uppercase ${
+                          result.severity === 'high'
+                            ? 'text-[#DC2626]'
+                            : result.severity === 'moderate'
+                              ? 'text-[#B45309]'
+                              : 'text-[#166534]'
+                        }`}
+                      >
+                        <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
+                        {result.severity} severity
+                      </span>
+                      {savedFlag && (
+                        <p className="text-xs text-[#166534] font-medium flex items-center justify-end gap-1 mt-0.5">
+                          <Check className="w-3 h-3" aria-hidden="true" />
+                          Saved to history
+                        </p>
+                      )}
+                    </div>
                   </div>
-                </div>
 
-                <p className="text-sm text-[#17211A] leading-relaxed">{result.plainExplanation}</p>
+                  <p className="text-sm text-[#17211A] leading-relaxed">{result.plainExplanation}</p>
 
-                <div className="rounded-xl bg-[#FDF6E9] border border-[#EAD5AE] p-3.5 text-sm text-[#7A4A0B]">
-                  <strong className="font-semibold">Immediate Next Step:</strong>{' '}
-                  {result.urgentAction}
-                </div>
+                  {result.uncertaintyNote && (
+                    <div className="rounded-xl bg-amber-50 border border-[#F59E0B]/40 p-3 text-xs text-[#92400E] flex items-start gap-2">
+                      <Info className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                      <span>{result.uncertaintyNote}</span>
+                    </div>
+                  )}
 
-                <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#EDF1EA]">
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-bold text-[#14482D] flex items-center gap-1.5">
-                      <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                      Organic &amp; Low-Cost Care
-                    </h4>
-                    <ul className="space-y-1.5 text-xs text-[#17211A] leading-relaxed list-disc pl-4">
-                      {result.organicTreatments.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ul>
+                  <div className="rounded-xl bg-[#DCFCE7] border border-[#86EFAC] p-3.5 text-sm text-[#14532D]">
+                    <strong className="font-semibold">Immediate Next Step:</strong>{' '}
+                    {result.urgentAction}
                   </div>
 
-                  <div className="space-y-2">
-                    <h4 className="text-xs font-bold text-[#6B4E37] flex items-center gap-1.5">
-                      <Sparkles className="w-4 h-4" aria-hidden="true" />
-                      Targeted Chemical Options
-                    </h4>
-                    <ul className="space-y-1.5 text-xs text-[#17211A] leading-relaxed list-disc pl-4">
-                      {result.chemicalTreatments.map((step, i) => (
-                        <li key={i}>{step}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </div>
+                  {result.visibleSymptoms.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-[#17211A] flex items-center gap-1.5">
+                        <Eye className="w-4 h-4 text-[#166534]" aria-hidden="true" />
+                        Visible Symptoms Detected
+                      </h4>
+                      <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
+                        {result.visibleSymptoms.map((sym, i) => (
+                          <li key={i}>{sym}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
 
-                <div className="pt-3 border-t border-[#EDF1EA] space-y-1.5">
-                  <h4 className="text-xs font-bold text-[#17211A]">Prevention for Healthy Rows</h4>
-                  <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
-                    {result.preventionSteps.map((step, i) => (
-                      <li key={i}>{step}</li>
-                    ))}
-                  </ul>
-                </div>
-              </section>
+                  <div className="grid sm:grid-cols-2 gap-4 pt-2 border-t border-[#E9EFE6]">
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold text-[#14532D] flex items-center gap-1.5">
+                        <ShieldCheck className="w-4 h-4" aria-hidden="true" />
+                        Organic &amp; Low-Cost Care
+                      </h4>
+                      <ul className="space-y-1.5 text-xs text-[#17211A] leading-relaxed list-disc pl-4">
+                        {result.organicTreatments.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+
+                    <div className="space-y-2">
+                      <h4 className="text-xs font-bold text-[#6B4E37] flex items-center gap-1.5">
+                        <Sparkles className="w-4 h-4" aria-hidden="true" />
+                        Suggested Chemical Options
+                      </h4>
+                      <ul className="space-y-1.5 text-xs text-[#17211A] leading-relaxed list-disc pl-4">
+                        {result.chemicalTreatments.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+
+                  <div className="grid sm:grid-cols-2 gap-4 pt-3 border-t border-[#E9EFE6]">
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-[#17211A]">Prevention Methods</h4>
+                      <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
+                        {result.preventionSteps.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="space-y-1.5">
+                      <h4 className="text-xs font-bold text-[#14532D]">Follow-Up Monitoring Advice</h4>
+                      <ul className="space-y-1 text-xs text-[#526157] leading-relaxed list-disc pl-4">
+                        {result.followUpMonitoring.map((step, i) => (
+                          <li key={i}>{step}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>

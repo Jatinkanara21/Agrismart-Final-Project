@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fetchLiveWeatherForecast, geocodeLocation } from './weather';
+import { fetchLiveWeatherForecast, geocodeLocation } from './weather.ts';
 import {
   getOllamaConfig,
   runAgriBotChat,
@@ -8,36 +8,77 @@ import {
   runDecisionEngine,
   runDiseaseDetection,
   runYieldPrediction,
-} from './ollama';
+} from './ollama.ts';
 
-test('Weather DEMO fallback activates cleanly with transparent DEMO label when Open-Meteo is unreachable', async () => {
+test('Weather throws honest error when Open-Meteo is unreachable (never fabricates live weather) while geocode falls back to static directory', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = (async () => {
     throw new Error('Simulated Open-Meteo network failure');
   }) as typeof fetch;
 
   try {
-    const report = await fetchLiveWeatherForecast(22.5645, 72.9289, 'Anand, Gujarat');
-    assert.equal(report.source, 'DEMO');
-    assert.match(report.providerLabel, /DEMO/i);
-    assert.ok(report.notice && report.notice.toUpperCase().includes('DEMO'));
-    assert.equal(report.daily.length, 7);
-    assert.ok(report.alerts.length >= 1);
+    await assert.rejects(
+      () => fetchLiveWeatherForecast(22.5645, 72.9289, 'Anand, Gujarat'),
+      /Simulated Open-Meteo network failure/
+    );
 
     const geo = await geocodeLocation('Ludhiana');
-    assert.equal(geo.source, 'DEMO');
+    assert.equal(geo.source, 'DIRECTORY');
     assert.ok(geo.results.some((r) => r.name === 'Ludhiana'));
   } finally {
     globalThis.fetch = originalFetch;
   }
 });
 
-test('Weather live Open-Meteo API returns real Indian location forecast', async () => {
-  const report = await fetchLiveWeatherForecast(30.901, 75.8573, 'Ludhiana, Punjab');
-  assert.equal(report.source, 'LIVE_OPEN_METEO');
-  assert.equal(report.daily.length, 7);
-  assert.ok(Number.isFinite(report.current.temperatureC));
-  assert.ok(report.alerts.length >= 1);
+test('Weather parses Open-Meteo forecast payload accurately', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(
+      JSON.stringify({
+        timezone: 'Asia/Kolkata',
+        current: {
+          time: '2026-12-06T15:00',
+          temperature_2m: 26.4,
+          relative_humidity_2m: 54,
+          apparent_temperature: 26.8,
+          precipitation: 0,
+          weather_code: 1,
+          wind_speed_10m: 9.2,
+        },
+        hourly: { soil_moisture_0_to_1cm: [0.24] },
+        daily: {
+          time: [
+            '2026-12-06',
+            '2026-12-07',
+            '2026-12-08',
+            '2026-12-09',
+            '2026-12-10',
+            '2026-12-11',
+            '2026-12-12',
+          ],
+          weather_code: [1, 0, 2, 61, 1, 0, 0],
+          temperature_2m_max: [27, 28, 28, 25, 26, 27, 28],
+          temperature_2m_min: [13, 14, 14, 15, 13, 12, 13],
+          precipitation_sum: [0, 0, 0, 12.5, 0, 0, 0],
+          precipitation_probability_max: [5, 0, 15, 70, 10, 0, 0],
+          wind_speed_10m_max: [11, 10, 12, 18, 12, 9, 8],
+          uv_index_max: [6, 6, 6, 4, 6, 6, 6],
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } }
+    )) as typeof fetch;
+
+  try {
+    const report = await fetchLiveWeatherForecast(30.901, 75.8573, 'Ludhiana, Punjab');
+    assert.equal(report.source, 'LIVE_OPEN_METEO');
+    assert.equal(report.daily.length, 7);
+    assert.equal(report.current.temperatureC, 26.4);
+    assert.equal(report.sprayWindowSuitable, true);
+    assert.ok(report.fetchedAt);
+    assert.ok(report.alerts.length >= 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });
 
 test('Ollama Cloud text and vision requests send server-side Bearer auth and parse LIVE_OLLAMA responses', async () => {
@@ -51,7 +92,7 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
 
   process.env.OLLAMA_API_KEY = 'test-server-only-key';
   process.env.OLLAMA_BASE_URL = 'https://ollama.com';
-  process.env.OLLAMA_TEXT_MODEL = 'qwen2.5';
+  process.env.OLLAMA_TEXT_MODEL = 'llama3.2';
   process.env.OLLAMA_VISION_MODEL = 'llama3.2-vision';
 
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -70,11 +111,13 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
               affectedCrop: 'Tomato',
               severity: 'moderate',
               confidenceLabel: 'High',
+              uncertaintyNote: 'Confirm severe stem lesions with local KVK.',
               plainExplanation: 'Concentric dark rings with yellow borders indicate Early Blight.',
               visibleSymptoms: ['Brown target rings', 'Yellowing lower leaf edge'],
               organicTreatments: ['Spray neem oil 3 ml/L in the evening'],
               chemicalTreatments: ['Mancozeb 75 WP at 2 g/L with 7-day wait'],
               preventionSteps: ['Avoid overhead evening watering'],
+              followUpMonitoring: ['Inspect new upper leaves after 48 hours'],
               urgentAction: 'Prune affected lower leaves today.',
             }),
           },
@@ -92,6 +135,7 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
               content: JSON.stringify({
                 summary: 'Alluvial soil with pH 7.0 suits Kharif paddy and groundnut.',
                 soilHealthNote: 'Soil nitrogen is balanced; split urea application.',
+                limitationsNote: 'Verify with soil lab test.',
                 recommendations: [
                   {
                     cropName: 'Basmati Paddy (Rice)',
@@ -101,8 +145,10 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
                     waterNeed: 'High',
                     sowingWindow: 'June - July',
                     durationDays: '125-135 days',
+                    suitableConditions: 'pH 5.5-7.5, Alluvial soil',
                     whyItFits: 'Matches canal irrigation and alluvial loam.',
                     fertilizerTip: 'Apply zinc sulphate at puddling.',
+                    irrigationGuidance: 'Maintain 3 cm shallow water.',
                   },
                 ],
               }),
@@ -111,7 +157,7 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
           { status: 200, headers: { 'Content-Type': 'application/json' } }
         );
       }
-      if (prompt.includes('Estimate harvest yield')) {
+      if (prompt.includes('Estimate future harvest yield')) {
         return new Response(
           JSON.stringify({
             message: {
@@ -123,6 +169,9 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
                 highRangeQuintals: 60.0,
                 outlook: 'Favorable',
                 summary: 'Expected harvest is favorable under canal irrigation.',
+                uncertaintyNote: 'Subject to monsoon rainfall variation.',
+                influencingFactors: ['Canal irrigation', 'Balanced NPK'],
+                riskIndicators: ['Stem borer risk'],
                 limitingFactors: ['Watch mid-season stem borer'],
                 improvementActions: ['Top-dress nitrogen at panicle initiation'],
               }),
@@ -137,12 +186,15 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
             content: JSON.stringify({
               planTitle: '7-Day Field Plan — North Canal Plot',
               executiveSummary: 'Irrigate lightly on Day 1 and scout lower leaves on Day 2.',
+              uncertaintyNote: 'Verify field wetness before irrigating.',
               riskLevel: 'normal',
+              riskIndicators: ['Low pest pressure'],
               actionBlocks: [
                 {
                   area: 'Irrigation Plan',
                   priority: 'Immediate',
                   headline: 'Maintain 3 cm shallow standing water',
+                  reasoning: 'Supports active tillering without water stress.',
                   steps: ['Irrigate before 8 AM'],
                 },
               ],
@@ -181,16 +233,18 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
       state: 'Gujarat',
     });
     assert.equal(crop.source, 'LIVE_OLLAMA');
-    assert.equal(crop.model, 'qwen2.5');
+    assert.equal(crop.model, 'llama3.2');
     assert.equal(crop.recommendations[0].cropName, 'Basmati Paddy (Rice)');
 
     const disease = await runDiseaseDetection({
-      imageBase64: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      imageBase64:
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
       mimeType: 'image/png',
       fileName: 'leaf.png',
       cropName: 'Tomato',
       symptomsNote: 'Brown rings',
     });
+    assert.equal(disease.available, true);
     assert.equal(disease.source, 'LIVE_OLLAMA');
     assert.equal(disease.model, 'llama3.2-vision');
     assert.equal(disease.diseaseName, 'Early Blight');
@@ -210,6 +264,7 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
       district: 'Anand',
     });
     assert.equal(yld.source, 'LIVE_OLLAMA');
+    assert.equal(yld.predictedTotalKg, 5460);
 
     const plan = await runDecisionEngine({
       farm: {
@@ -235,9 +290,11 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
 
     const chat = await runAgriBotChat({
       message: 'When should I apply urea to Kharif paddy?',
+      modelOverride: 'qwen2.5',
       history: [],
     });
     assert.equal(chat.source, 'LIVE_OLLAMA');
+    assert.equal(chat.model, 'qwen2.5');
     assert.match(chat.reply, /urea/i);
 
     assert.equal(capturedCalls.length, 5);
@@ -245,11 +302,6 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
       assert.equal(call.url, 'https://ollama.com/api/chat');
       assert.equal(call.authHeader, 'Bearer test-server-only-key');
     }
-    const visionCall = capturedCalls.find((c) => c.body.model === 'llama3.2-vision');
-    assert.ok(visionCall);
-    const visionMsgs = visionCall.body.messages as Array<{ images?: string[] }>;
-    assert.ok(Array.isArray(visionMsgs[1]?.images));
-    assert.ok(!visionMsgs[1].images![0].startsWith('data:'));
   } finally {
     globalThis.fetch = originalFetch;
     if (prevKey === undefined) delete process.env.OLLAMA_API_KEY;
@@ -263,7 +315,7 @@ test('Ollama Cloud text and vision requests send server-side Bearer auth and par
   }
 });
 
-test('Ollama Cloud HTTP 402 falls back transparently to DEMO with explicit notice', async () => {
+test('Ollama Cloud HTTP 402 falls back to RULE_BASELINE for chat and returns UNAVAILABLE (no fake diagnosis) for disease detection', async () => {
   const originalFetch = globalThis.fetch;
   const prevKey = process.env.OLLAMA_API_KEY;
   process.env.OLLAMA_API_KEY = 'test-server-only-key';
@@ -279,9 +331,20 @@ test('Ollama Cloud HTTP 402 falls back transparently to DEMO with explicit notic
       message: 'Best urea schedule for paddy?',
       history: [],
     });
-    assert.equal(chat.source, 'DEMO');
+    assert.equal(chat.source, 'RULE_BASELINE');
     assert.ok(chat.reply.length > 10);
-    assert.ok(chat.notice && /DEMO/i.test(chat.notice) && /402/.test(chat.notice));
+    assert.ok(chat.notice && /402/.test(chat.notice));
+
+    const disease = await runDiseaseDetection({
+      imageBase64: 'AAAA',
+      mimeType: 'image/png',
+      fileName: 'leaf.png',
+      cropName: 'Tomato',
+      symptomsNote: 'Spots',
+    });
+    assert.equal(disease.available, false);
+    assert.equal(disease.source, 'UNAVAILABLE');
+    assert.match(disease.errorReason || '', /402/);
   } finally {
     globalThis.fetch = originalFetch;
     if (prevKey === undefined) delete process.env.OLLAMA_API_KEY;

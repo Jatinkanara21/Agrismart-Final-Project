@@ -22,6 +22,7 @@ import { createInitialDemoState, type DemoDatabaseState } from './demoSeed';
 import type {
   AnalysisRecord,
   ChatMessage,
+  FarmActivityRecord,
   FarmPlot,
   RegionalAdvisory,
   UserProfile,
@@ -67,6 +68,11 @@ export interface DataRepository {
   ): Promise<RegionalAdvisory>;
   toggleAdvisoryActive(advisoryId: string, active: boolean): Promise<void>;
   deleteAdvisory(advisoryId: string): Promise<void>;
+  listFarmActivities(ownerId: string): Promise<FarmActivityRecord[]>;
+  saveFarmActivity(
+    activity: Omit<FarmActivityRecord, 'id' | 'createdAt'>
+  ): Promise<FarmActivityRecord>;
+  deleteFarmActivity(activityId: string): Promise<void>;
 }
 
 // ============================================================================
@@ -334,6 +340,38 @@ export class LocalDemoRepository implements DataRepository {
     state.advisories = state.advisories.filter((a) => a.id !== advisoryId);
     writeLocalState(state);
   }
+
+  async listFarmActivities(ownerId: string): Promise<FarmActivityRecord[]> {
+    const state = readLocalState();
+    const activities = (state as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] }).farmActivities || [];
+    return activities
+      .filter((a) => a.ownerId === ownerId)
+      .sort((a, b) => b.date.localeCompare(a.date));
+  }
+
+  async saveFarmActivity(
+    activity: Omit<FarmActivityRecord, 'id' | 'createdAt'>
+  ): Promise<FarmActivityRecord> {
+    const state = readLocalState() as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] };
+    const created: FarmActivityRecord = {
+      ...activity,
+      id: generateSafeId('act'),
+      farmName: sanitizeString(activity.farmName, 100),
+      summary: sanitizeString(activity.summary, 400),
+      cropName: sanitizeString(activity.cropName ?? '', 80) || undefined,
+      quantityNote: sanitizeString(activity.quantityNote ?? '', 120) || undefined,
+      createdAt: new Date().toISOString(),
+    };
+    state.farmActivities = [created, ...(state.farmActivities || [])];
+    writeLocalState(state);
+    return created;
+  }
+
+  async deleteFarmActivity(activityId: string): Promise<void> {
+    const state = readLocalState() as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] };
+    state.farmActivities = (state.farmActivities || []).filter((a) => a.id !== activityId);
+    writeLocalState(state);
+  }
 }
 
 // ============================================================================
@@ -500,6 +538,13 @@ export class FirestoreRepository implements DataRepository {
             irrigationType: d.irrigationType,
             season: d.season,
             currentCrop: d.currentCrop || '',
+            sowingDate: d.sowingDate || '',
+            expectedHarvestDate: d.expectedHarvestDate || '',
+            soilTestDate: d.soilTestDate || '',
+            soilTestLab: d.soilTestLab || '',
+            lastIrrigationDate: d.lastIrrigationDate || '',
+            lastFertilizerNote: d.lastFertilizerNote || '',
+            previousHarvests: Array.isArray(d.previousHarvests) ? d.previousHarvests : [],
             nitrogen: Number(d.nitrogen),
             phosphorus: Number(d.phosphorus),
             potassium: Number(d.potassium),
@@ -535,6 +580,13 @@ export class FirestoreRepository implements DataRepository {
         irrigationType: farm.irrigationType,
         season: farm.season,
         currentCrop: sanitizeString(farm.currentCrop ?? '', 80),
+        ...(farm.sowingDate ? { sowingDate: sanitizeString(farm.sowingDate, 30) } : {}),
+        ...(farm.expectedHarvestDate ? { expectedHarvestDate: sanitizeString(farm.expectedHarvestDate, 30) } : {}),
+        ...(farm.soilTestDate ? { soilTestDate: sanitizeString(farm.soilTestDate, 30) } : {}),
+        ...(farm.soilTestLab ? { soilTestLab: sanitizeString(farm.soilTestLab, 100) } : {}),
+        ...(farm.lastIrrigationDate ? { lastIrrigationDate: sanitizeString(farm.lastIrrigationDate, 30) } : {}),
+        ...(farm.lastFertilizerNote ? { lastFertilizerNote: sanitizeString(farm.lastFertilizerNote, 160) } : {}),
+        ...(Array.isArray(farm.previousHarvests) ? { previousHarvests: farm.previousHarvests.slice(0, 20) } : {}),
         nitrogen: clampNumber(Number(farm.nitrogen), 0, 300),
         phosphorus: clampNumber(Number(farm.phosphorus), 0, 300),
         potassium: clampNumber(Number(farm.potassium), 0, 400),
@@ -565,6 +617,13 @@ export class FirestoreRepository implements DataRepository {
       if (updates.irrigationType !== undefined) patch.irrigationType = updates.irrigationType;
       if (updates.season !== undefined) patch.season = updates.season;
       if (updates.currentCrop !== undefined) patch.currentCrop = sanitizeString(updates.currentCrop, 80);
+      if (updates.sowingDate !== undefined) patch.sowingDate = sanitizeString(updates.sowingDate, 30);
+      if (updates.expectedHarvestDate !== undefined) patch.expectedHarvestDate = sanitizeString(updates.expectedHarvestDate, 30);
+      if (updates.soilTestDate !== undefined) patch.soilTestDate = sanitizeString(updates.soilTestDate, 30);
+      if (updates.soilTestLab !== undefined) patch.soilTestLab = sanitizeString(updates.soilTestLab, 100);
+      if (updates.lastIrrigationDate !== undefined) patch.lastIrrigationDate = sanitizeString(updates.lastIrrigationDate, 30);
+      if (updates.lastFertilizerNote !== undefined) patch.lastFertilizerNote = sanitizeString(updates.lastFertilizerNote, 160);
+      if (updates.previousHarvests !== undefined) patch.previousHarvests = updates.previousHarvests.slice(0, 20);
       if (updates.nitrogen !== undefined) patch.nitrogen = clampNumber(Number(updates.nitrogen), 0, 300);
       if (updates.phosphorus !== undefined) patch.phosphorus = clampNumber(Number(updates.phosphorus), 0, 300);
       if (updates.potassium !== undefined) patch.potassium = clampNumber(Number(updates.potassium), 0, 400);
@@ -635,7 +694,11 @@ export class FirestoreRepository implements DataRepository {
           ? record.moduleType
           : 'crop';
       const source: AnalysisRecord['source'] =
-        record.source === 'LIVE_OLLAMA' ? 'LIVE_OLLAMA' : 'DEMO';
+        record.source === 'LIVE_OLLAMA' ||
+        record.source === 'RULE_BASELINE' ||
+        record.source === 'UNAVAILABLE'
+          ? record.source
+          : 'DEMO';
       const severity: AnalysisRecord['severity'] =
         record.severity === 'high' || record.severity === 'moderate' ? record.severity : 'normal';
       const title = sanitizeString(record.title, 160);
@@ -703,11 +766,14 @@ export class FirestoreRepository implements DataRepository {
     try {
       const sender: ChatMessage['sender'] = msg.sender === 'user' ? 'user' : 'assistant';
       const source: ChatMessage['source'] =
-        msg.source === 'USER' || msg.source === 'LIVE_OLLAMA' || msg.source === 'DEMO'
+        msg.source === 'USER' ||
+        msg.source === 'LIVE_OLLAMA' ||
+        msg.source === 'RULE_BASELINE' ||
+        msg.source === 'DEMO'
           ? msg.source
           : sender === 'user'
             ? 'USER'
-            : 'DEMO';
+            : 'RULE_BASELINE';
       const content = sanitizeString(msg.content, 4000);
       if (!content) {
         throw new Error('Cannot save an empty chat message.');
@@ -826,6 +892,77 @@ export class FirestoreRepository implements DataRepository {
     const path = `advisories/${advisoryId}`;
     try {
       await deleteDoc(doc(firestore, 'advisories', advisoryId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, path);
+    }
+  }
+
+  async listFarmActivities(ownerId: string): Promise<FarmActivityRecord[]> {
+    const firestore = this.requireDb();
+    const path = 'farmActivities';
+    try {
+      const q = query(collection(firestore, path), where('ownerId', '==', ownerId));
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: d.id,
+            ownerId: d.ownerId,
+            farmId: d.farmId,
+            farmName: d.farmName,
+            activityType: d.activityType,
+            date: d.date,
+            cropName: d.cropName || undefined,
+            summary: d.summary,
+            quantityNote: d.quantityNote || undefined,
+            costInr: typeof d.costInr === 'number' ? d.costInr : undefined,
+            createdAt: timestampToIso(d.createdAt),
+          } as FarmActivityRecord;
+        })
+        .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  }
+
+  async saveFarmActivity(
+    activity: Omit<FarmActivityRecord, 'id' | 'createdAt'>
+  ): Promise<FarmActivityRecord> {
+    const firestore = this.requireDb();
+    const id = generateSafeId('act');
+    const path = `farmActivities/${id}`;
+    try {
+      const payload = {
+        id,
+        ownerId: activity.ownerId,
+        farmId: sanitizeString(activity.farmId, 128),
+        farmName: sanitizeString(activity.farmName, 100) || 'Farm Plot',
+        activityType: activity.activityType,
+        date: sanitizeString(activity.date, 30) || new Date().toISOString().slice(0, 10),
+        ...(activity.cropName ? { cropName: sanitizeString(activity.cropName, 80) } : {}),
+        summary: sanitizeString(activity.summary, 400),
+        ...(activity.quantityNote ? { quantityNote: sanitizeString(activity.quantityNote, 120) } : {}),
+        ...(typeof activity.costInr === 'number' && Number.isFinite(activity.costInr) && activity.costInr >= 0
+          ? { costInr: Number(activity.costInr) }
+          : {}),
+        createdAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestore, 'farmActivities', id), payload);
+      return {
+        ...payload,
+        createdAt: new Date().toISOString(),
+      } as FarmActivityRecord;
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  async deleteFarmActivity(activityId: string): Promise<void> {
+    const firestore = this.requireDb();
+    const path = `farmActivities/${activityId}`;
+    try {
+      await deleteDoc(doc(firestore, 'farmActivities', activityId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
     }

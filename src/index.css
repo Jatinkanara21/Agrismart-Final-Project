@@ -5,16 +5,18 @@
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
 
-  --color-canvas: #F6F7F4;
+  --color-canvas: #F5F8F3;
   --color-surface: #FFFFFF;
-  --color-rail: #EDF1EA;
-  --color-line: #DCE3D7;
-  --color-forest: #1B5E3C;
-  --color-forest-dark: #14482D;
-  --color-forest-soft: #E7F2EC;
+  --color-rail: #E9EFE6;
+  --color-line: #D7E2D2;
+  --color-forest: #166534;
+  --color-forest-dark: #14532D;
+  --color-forest-soft: #DCFCE7;
   --color-loam: #6B4E37;
   --color-ink: #17211A;
   --color-muted: #526157;
+  --color-warning: #F59E0B;
+  --color-danger: #DC2626;
 }
 
 @layer base {

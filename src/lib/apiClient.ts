@@ -1,4 +1,6 @@
+import { auth } from './firebase';
 import type {
+  AdminTelemetryResponse,
   ChatRequestInput,
   ChatResponse,
   CropInput,
@@ -14,14 +16,32 @@ import type {
   YieldPredictionResponse,
 } from '../types/agrismart';
 
-async function apiFetch<T>(url: string, options?: RequestInit, timeoutMs = 32000): Promise<T> {
+async function getAuthHeaders(): Promise<Record<string, string>> {
+  const currentUser = auth?.currentUser;
+  if (!currentUser) return {};
+  try {
+    const token = await currentUser.getIdToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
+
+async function apiFetch<T>(
+  url: string,
+  options?: RequestInit,
+  timeoutMs = 32000,
+  allowStatusCodes: number[] = []
+): Promise<T> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
+    const authHeaders = await getAuthHeaders();
     const res = await fetch(url, {
       ...options,
       headers: {
         'Content-Type': 'application/json',
+        ...authHeaders,
         ...(options?.headers || {}),
       },
       signal: controller.signal,
@@ -37,7 +57,7 @@ async function apiFetch<T>(url: string, options?: RequestInit, timeoutMs = 32000
       }
     }
 
-    if (!res.ok) {
+    if (!res.ok && !allowStatusCodes.includes(res.status)) {
       const msg =
         typeof data?.error === 'string' && data.error
           ? data.error
@@ -63,7 +83,7 @@ export const apiClient = {
   getStatus: () => apiFetch<SystemStatusResponse>('/api/status', undefined, 8000),
 
   geocode: (query: string) =>
-    apiFetch<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DEMO' }>(
+    apiFetch<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }>(
       `/api/weather/geocode?q=${encodeURIComponent(query)}`,
       undefined,
       12000
@@ -77,32 +97,39 @@ export const apiClient = {
     ),
 
   recommendCrop: (input: CropInput) =>
-    apiFetch<CropRecommendationResponse>('/api/ai/crop', {
+    apiFetch<CropRecommendationResponse>('/api/crop', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
 
   detectDisease: (input: DiseaseInput) =>
-    apiFetch<DiseaseDetectionResponse>('/api/ai/disease', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    apiFetch<DiseaseDetectionResponse>(
+      '/api/disease',
+      {
+        method: 'POST',
+        body: JSON.stringify(input),
+      },
+      34000,
+      [503]
+    ),
 
   predictYield: (input: YieldInput) =>
-    apiFetch<YieldPredictionResponse>('/api/ai/yield', {
+    apiFetch<YieldPredictionResponse>('/api/yield', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
 
   generateDecisionPlan: (input: DecisionInput) =>
-    apiFetch<DecisionPlanResponse>('/api/ai/decision', {
+    apiFetch<DecisionPlanResponse>('/api/decision', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
 
   chatAgriBot: (input: ChatRequestInput) =>
-    apiFetch<ChatResponse>('/api/ai/chat', {
+    apiFetch<ChatResponse>('/api/chat', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
+
+  getAdminHealth: () => apiFetch<AdminTelemetryResponse>('/api/admin/health', undefined, 10000),
 };

@@ -8,10 +8,13 @@ import {
 } from '../lib/firebase';
 import { firestoreRepo, type DataRepository } from '../lib/repository';
 import { apiClient } from '../lib/apiClient';
+import { normalizeUiLanguage, UI_TRANSLATIONS, type UiDictionary, type UiLanguage } from '../i18n/translations';
 import type {
+  AdminTelemetryResponse,
   AnalysisRecord,
   AppNavTab,
   ChatMessage,
+  FarmActivityRecord,
   FarmPlot,
   RegionalAdvisory,
   SystemStatusResponse,
@@ -35,15 +38,23 @@ interface AgriContextValue {
   authError: string | null;
   activeTab: AppNavTab;
   setActiveTab: (tab: AppNavTab) => void;
+  uiLanguage: UiLanguage;
+  setUiLanguage: (lang: UiLanguage) => void;
+  t: UiDictionary;
+  textModelChoice: 'llama3.2' | 'qwen2.5';
+  setTextModelChoice: (model: 'llama3.2' | 'qwen2.5') => void;
   farms: FarmPlot[];
   activeFarm: FarmPlot | null;
   setActiveFarmId: (farmId: string) => void;
   analyses: AnalysisRecord[];
+  farmActivities: FarmActivityRecord[];
   chatMessages: ChatMessage[];
   advisories: RegionalAdvisory[];
   allUsers: UserProfile[];
   allFarms: FarmPlot[];
   allAnalyses: AnalysisRecord[];
+  adminTelemetry: AdminTelemetryResponse | null;
+  refreshAdminTelemetry: () => Promise<void>;
   weather: WeatherReport | null;
   weatherLoading: boolean;
   weatherError: string | null;
@@ -59,6 +70,10 @@ interface AgriContextValue {
   deleteFarm: (farmId: string) => Promise<void>;
   saveAnalysis: (record: Omit<AnalysisRecord, 'id' | 'ownerId' | 'createdAt'>) => Promise<AnalysisRecord>;
   deleteAnalysis: (analysisId: string) => Promise<void>;
+  saveFarmActivity: (
+    activity: Omit<FarmActivityRecord, 'id' | 'ownerId' | 'createdAt'>
+  ) => Promise<FarmActivityRecord>;
+  deleteFarmActivity: (activityId: string) => Promise<void>;
   saveChatTurn: (msg: Omit<ChatMessage, 'id' | 'ownerId' | 'createdAt'>) => Promise<ChatMessage>;
   clearChat: () => Promise<void>;
   createAdvisory: (
@@ -75,17 +90,20 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<UserProfile | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [activeTabState, setActiveTabState] = useState<AppNavTab>('overview');
+  const [uiLanguage, setUiLanguageState] = useState<UiLanguage>('English');
+  const [textModelChoice, setTextModelChoice] = useState<'llama3.2' | 'qwen2.5'>('llama3.2');
 
   const [farms, setFarms] = useState<FarmPlot[]>([]);
   const [activeFarmId, setActiveFarmId] = useState<string>('');
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
+  const [farmActivities, setFarmActivities] = useState<FarmActivityRecord[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [advisories, setAdvisories] = useState<RegionalAdvisory[]>([]);
 
-  // Admin collections (only populated for verified admin jatinkanara2006@gmail.com)
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allFarms, setAllFarms] = useState<FarmPlot[]>([]);
   const [allAnalyses, setAllAnalyses] = useState<AnalysisRecord[]>([]);
+  const [adminTelemetry, setAdminTelemetry] = useState<AdminTelemetryResponse | null>(null);
 
   const [weather, setWeather] = useState<WeatherReport | null>(null);
   const [weatherLoading, setWeatherLoading] = useState(false);
@@ -95,6 +113,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
 
   const repo: DataRepository = firestoreRepo;
   const isAdmin = useMemo(() => isAuthorizedAdminProfile(user), [user]);
+  const t = useMemo(() => UI_TRANSLATIONS[uiLanguage], [uiLanguage]);
 
   const setActiveTab = useCallback(
     (tab: AppNavTab) => {
@@ -121,6 +140,16 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const refreshAdminTelemetry = useCallback(async () => {
+    if (!isAuthorizedAdminProfile(user)) return;
+    try {
+      const telemetry = await apiClient.getAdminHealth();
+      setAdminTelemetry(telemetry);
+    } catch {
+      // Admin telemetry error handled gracefully
+    }
+  }, [user]);
+
   const refreshWeather = useCallback(
     async (lat?: number, lon?: number, label?: string) => {
       const targetLat = lat ?? activeFarm?.latitude ?? 22.5645;
@@ -134,7 +163,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         const report = await apiClient.getWeather(targetLat, targetLon, targetLabel);
         setWeather(report);
       } catch (err) {
-        setWeatherError(err instanceof Error ? err.message : 'Unable to fetch weather forecast.');
+        setWeatherError(err instanceof Error ? err.message : 'Unable to fetch live weather forecast.');
       } finally {
         setWeatherLoading(false);
       }
@@ -147,14 +176,14 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       setDataLoading(true);
       try {
         const authorizedAdmin = isAuthorizedAdminProfile(profile);
-        const [userFarms, userAnalyses, userChats, activeAdvisories] = await Promise.all([
+        const [userFarms, userAnalyses, userActivities, userChats, activeAdvisories] = await Promise.all([
           targetRepo.listFarms(profile.uid, false),
           targetRepo.listAnalyses(profile.uid, false),
+          targetRepo.listFarmActivities(profile.uid).catch(() => []),
           targetRepo.listChatMessages(profile.uid),
           targetRepo.listAdvisories(authorizedAdmin),
         ]);
 
-        // Ensure first-time farmers start with one default editable farm plot
         let resolvedFarms = userFarms;
         if (resolvedFarms.length === 0 && !authorizedAdmin) {
           const starter = await targetRepo.createFarm(profile.uid, {
@@ -181,22 +210,27 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
           resolvedFarms.some((f) => f.id === prev) ? prev : resolvedFarms[0]?.id || ''
         );
         setAnalyses(userAnalyses);
+        setFarmActivities(userActivities);
         setChatMessages(userChats);
         setAdvisories(activeAdvisories);
+        setUiLanguageState(normalizeUiLanguage(profile.preferredLanguage));
 
         if (authorizedAdmin) {
-          const [usersList, farmsList, analysesList] = await Promise.all([
+          const [usersList, farmsList, analysesList, telemetry] = await Promise.all([
             targetRepo.listAllUsers().catch(() => [profile]),
             targetRepo.listFarms(profile.uid, true).catch(() => resolvedFarms),
             targetRepo.listAnalyses(profile.uid, true).catch(() => userAnalyses),
+            apiClient.getAdminHealth().catch(() => null),
           ]);
           setAllUsers(usersList);
           setAllFarms(farmsList);
           setAllAnalyses(analysesList);
+          setAdminTelemetry(telemetry);
         } else {
           setAllUsers([]);
           setAllFarms([]);
           setAllAnalyses([]);
+          setAdminTelemetry(null);
         }
       } finally {
         setDataLoading(false);
@@ -205,12 +239,10 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     []
   );
 
-  // Load server status on mount
   useEffect(() => {
     void loadSystemStatus();
   }, [loadSystemStatus]);
 
-  // Listen strictly to Firebase Auth state (no local demo sandbox bypass)
   useEffect(() => {
     let active = true;
 
@@ -247,11 +279,13 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setFarms([]);
         setAnalyses([]);
+        setFarmActivities([]);
         setChatMessages([]);
         setAdvisories([]);
         setAllUsers([]);
         setAllFarms([]);
         setAllAnalyses([]);
+        setAdminTelemetry(null);
         setActiveTabState('overview');
         setAuthReady(true);
       }
@@ -263,7 +297,6 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     };
   }, [hydrateWorkspace]);
 
-  // Auto-load weather when active farm changes
   useEffect(() => {
     if (user && activeFarm) {
       void refreshWeather(
@@ -275,6 +308,19 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       void refreshWeather(22.5645, 72.9289, `${user.district || 'Anand'}, ${user.state || 'Gujarat'}`);
     }
   }, [user, activeFarm?.id]);
+
+  const setUiLanguage = useCallback(
+    (lang: UiLanguage) => {
+      setUiLanguageState(lang);
+      if (user) {
+        void repo
+          .updateUserProfile(user.uid, { preferredLanguage: lang })
+          .then((updated) => setUser(updated))
+          .catch(() => {});
+      }
+    },
+    [user, repo]
+  );
 
   const signInWithGoogle = useCallback(async () => {
     if (!auth) {
@@ -301,11 +347,13 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     setUser(null);
     setFarms([]);
     setAnalyses([]);
+    setFarmActivities([]);
     setChatMessages([]);
     setAdvisories([]);
     setAllUsers([]);
     setAllFarms([]);
     setAllAnalyses([]);
+    setAdminTelemetry(null);
     setActiveTabState('overview');
   }, []);
 
@@ -319,6 +367,9 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       if (!user) return;
       const updated = await repo.updateUserProfile(user.uid, updates);
       setUser(updated);
+      if (updates.preferredLanguage) {
+        setUiLanguageState(normalizeUiLanguage(updates.preferredLanguage));
+      }
     },
     [user, repo]
   );
@@ -379,6 +430,24 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       await repo.deleteAnalysis(analysisId);
       setAnalyses((prev) => prev.filter((a) => a.id !== analysisId));
       setAllAnalyses((prev) => prev.filter((a) => a.id !== analysisId));
+    },
+    [repo]
+  );
+
+  const saveFarmActivity = useCallback(
+    async (activity: Omit<FarmActivityRecord, 'id' | 'ownerId' | 'createdAt'>) => {
+      if (!user) throw new Error('Sign in required.');
+      const created = await repo.saveFarmActivity({ ...activity, ownerId: user.uid });
+      setFarmActivities((prev) => [created, ...prev]);
+      return created;
+    },
+    [user, repo]
+  );
+
+  const deleteFarmActivity = useCallback(
+    async (activityId: string) => {
+      await repo.deleteFarmActivity(activityId);
+      setFarmActivities((prev) => prev.filter((a) => a.id !== activityId));
     },
     [repo]
   );
@@ -446,15 +515,23 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     authError,
     activeTab: activeTabState,
     setActiveTab,
+    uiLanguage,
+    setUiLanguage,
+    t,
+    textModelChoice,
+    setTextModelChoice,
     farms,
     activeFarm,
     setActiveFarmId,
     analyses,
+    farmActivities,
     chatMessages,
     advisories,
     allUsers,
     allFarms,
     allAnalyses,
+    adminTelemetry,
+    refreshAdminTelemetry,
     weather,
     weatherLoading,
     weatherError,
@@ -470,6 +547,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     deleteFarm,
     saveAnalysis,
     deleteAnalysis,
+    saveFarmActivity,
+    deleteFarmActivity,
     saveChatTurn,
     clearChat,
     createAdvisory,
