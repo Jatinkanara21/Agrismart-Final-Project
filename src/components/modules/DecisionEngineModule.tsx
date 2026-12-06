@@ -9,9 +9,11 @@ export function DecisionEngineModule() {
   const { activeFarm, weather, analyses, farmActivities, saveAnalysis, setActiveTab, textModelChoice } =
     useAgri();
 
-  const latestDisease = analyses.find((a) => a.moduleType === 'disease' && a.farmId === activeFarm?.id) ||
+  const latestDisease =
+    analyses.find((a) => a.moduleType === 'disease' && a.farmId === activeFarm?.id) ||
     analyses.find((a) => a.moduleType === 'disease');
-  const latestYield = analyses.find((a) => a.moduleType === 'yield' && a.farmId === activeFarm?.id) ||
+  const latestYield =
+    analyses.find((a) => a.moduleType === 'yield' && a.farmId === activeFarm?.id) ||
     analyses.find((a) => a.moduleType === 'yield');
   const recentActs = farmActivities.filter((a) => a.farmId === activeFarm?.id).slice(0, 3);
 
@@ -103,19 +105,18 @@ export function DecisionEngineModule() {
           AI Agricultural Decision Engine
         </h2>
         <p className="text-sm text-[#526157] mt-1">
-          Synthesizes soil NPK, crop data, live Open-Meteo weather, yield estimates, disease scans,
-          and farm history into priority actions with transparent reasoning.
+          Synthesizes verified plot records, live Open-Meteo weather, yield estimates, disease
+          scans, and activity logs—separating verified inputs from AI/rule recommendations.
         </p>
       </div>
 
-      {/* Combined Context Form */}
       <form
         onSubmit={handleGenerate}
-        className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4"
+        className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
       >
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 pb-4 border-b border-[#E9EFE6] text-xs">
           <div>
-            <span className="text-[#526157]">Selected Plot</span>
+            <span className="text-[#166534] font-semibold">Verified Plot Data</span>
             <p className="text-sm font-bold text-[#17211A] mt-0.5">
               {activeFarm.name} ({activeFarm.areaAcres} ac)
             </p>
@@ -124,7 +125,7 @@ export function DecisionEngineModule() {
             </p>
           </div>
           <div>
-            <span className="text-[#526157]">
+            <span className="text-[#166534] font-semibold">
               Weather ({weather?.source === 'LIVE_OPEN_METEO' ? 'Live Open-Meteo' : 'Unavailable'})
             </span>
             <p className="text-xs font-medium text-[#17211A] mt-0.5 leading-relaxed">
@@ -132,14 +133,14 @@ export function DecisionEngineModule() {
             </p>
           </div>
           <div>
-            <span className="text-[#526157]">Soil NPK &amp; Irrigation</span>
+            <span className="text-[#166534] font-semibold">Soil NPK &amp; Irrigation</span>
             <p className="font-mono tabular-nums text-sm font-semibold text-[#17211A] mt-0.5">
               N {activeFarm.nitrogen} · P {activeFarm.phosphorus} · K {activeFarm.potassium}
             </p>
             <p className="text-[#526157]">{activeFarm.irrigationType}</p>
           </div>
           <div>
-            <span className="text-[#526157]">Yield &amp; Activity History</span>
+            <span className="text-[#526157] font-semibold">Yield Estimate &amp; Logs</span>
             <p className="text-xs font-medium text-[#17211A] mt-0.5 truncate">
               {latestYield ? latestYield.title : 'No yield estimate yet'}
             </p>
@@ -197,7 +198,7 @@ export function DecisionEngineModule() {
             notice={plan.notice}
           />
 
-          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
             <div className="flex flex-wrap items-start justify-between gap-2">
               <div>
                 <p className="text-xs font-semibold text-[#6B4E37] flex items-center gap-1.5">
@@ -218,8 +219,8 @@ export function DecisionEngineModule() {
             <p className="text-sm text-[#17211A] leading-relaxed">{plan.executiveSummary}</p>
 
             {plan.riskIndicators?.length > 0 && (
-              <div className="rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] p-3.5 space-y-1.5">
-                <p className="text-xs font-bold text-[#17211A]">Detected Risk Indicators</p>
+              <div className="rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] p-3.5 space-y-1.5">
+                <p className="text-xs font-bold text-[#17211A]">Risk Indicators</p>
                 <ul className="space-y-1 text-xs text-[#526157] list-disc pl-4">
                   {plan.riskIndicators.map((r, i) => (
                     <li key={i}>{r}</li>
@@ -239,21 +240,28 @@ export function DecisionEngineModule() {
               {plan.actionBlocks.map((block) => (
                 <article
                   key={block.area}
-                  className="rounded-2xl border border-[#D7E2D2] bg-[#F5F8F3] p-4 space-y-2"
+                  className="rounded-2xl border border-[#D7E2D2] bg-[#F8FAF7] p-4 space-y-2"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-bold text-[#14532D]">{block.area}</span>
-                    <span
-                      className={`font-semibold ${
-                        block.priority === 'Immediate'
-                          ? 'text-[#DC2626]'
-                          : block.priority === 'This Week'
-                            ? 'text-[#B45309]'
-                            : 'text-[#526157]'
-                      }`}
-                    >
-                      {block.priority}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {block.evidenceTag && (
+                        <span className="px-2 py-0.5 rounded-full bg-white border border-[#D7E2D2] text-[10px] font-medium text-[#526157]">
+                          {block.evidenceTag}
+                        </span>
+                      )}
+                      <span
+                        className={`font-semibold ${
+                          block.priority === 'Immediate'
+                            ? 'text-[#DC2626]'
+                            : block.priority === 'This Week'
+                              ? 'text-[#B45309]'
+                              : 'text-[#526157]'
+                        }`}
+                      >
+                        {block.priority}
+                      </span>
+                    </div>
                   </div>
                   <h4 className="text-sm font-bold text-[#17211A]">{block.headline}</h4>
                   {block.reasoning && (
@@ -271,7 +279,7 @@ export function DecisionEngineModule() {
             </div>
           </section>
 
-          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3">
+          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3 shadow-xs">
             <h3 className="font-display text-lg font-bold text-[#17211A] flex items-center gap-2">
               <Calendar className="w-5 h-5 text-[#166534]" aria-hidden="true" />
               7-Day Field Schedule

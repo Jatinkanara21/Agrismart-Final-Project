@@ -4,6 +4,8 @@ import {
   BookOpen,
   CloudSun,
   Compass,
+  Database,
+  FileSpreadsheet,
   Globe,
   Grid,
   Home,
@@ -20,7 +22,7 @@ import {
 } from 'lucide-react';
 import { useAgri } from '../context/AgriContext';
 import type { UiLanguage } from '../i18n/translations';
-import type { AdminNavTab, AppNavTab, FarmerNavTab } from '../types/agrismart';
+import type { AdminNavTab, AppNavTab, ExpertNavTab, FarmerNavTab } from '../types/agrismart';
 
 interface NavItem {
   id: AppNavTab;
@@ -29,10 +31,17 @@ interface NavItem {
   icon: React.ComponentType<{ className?: string }>;
 }
 
+const EXPERT_NAV: NavItem[] = [
+  { id: 'expert-crops', label: 'Crop Data Catalog', shortLabel: 'Crops', icon: Database },
+  { id: 'expert-advisories', label: 'Regional Advisories', shortLabel: 'Alerts', icon: Megaphone },
+];
+
 const ADMIN_NAV: NavItem[] = [
   { id: 'admin-overview', label: 'Admin Console', shortLabel: 'Console', icon: Shield },
-  { id: 'admin-farmers', label: 'Farmers & Plots', shortLabel: 'Farmers', icon: Users },
-  { id: 'admin-advisories', label: 'Regional Alerts', shortLabel: 'Alerts', icon: Megaphone },
+  { id: 'admin-farmers', label: 'Farmers & Roles', shortLabel: 'Farmers', icon: Users },
+  { id: 'admin-crops', label: 'Crop Data Catalog', shortLabel: 'Crops', icon: Database },
+  { id: 'admin-advisories', label: 'Notifications & Alerts', shortLabel: 'Alerts', icon: Megaphone },
+  { id: 'admin-reports', label: 'Reports & Export', shortLabel: 'Reports', icon: FileSpreadsheet },
   { id: 'admin-setup', label: 'Schema & Setup', shortLabel: 'Setup', icon: BookOpen },
 ];
 
@@ -40,6 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
     isAdmin,
+    isExpert,
     activeTab,
     setActiveTab,
     uiLanguage,
@@ -67,9 +77,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   ];
 
   const isAdminView = isAdmin && activeTab.startsWith('admin-');
+  const isExpertView = (isExpert || isAdmin) && activeTab.startsWith('expert-');
+  const activeNavList = isAdminView ? ADMIN_NAV : isExpertView ? EXPERT_NAV : FARMER_NAV;
 
   const navTitle =
-    [...FARMER_NAV, ...ADMIN_NAV].find((item) => item.id === activeTab)?.label || 'AgriSmart';
+    [...FARMER_NAV, ...EXPERT_NAV, ...ADMIN_NAV].find((item) => item.id === activeTab)?.label ||
+    'AgriSmart';
 
   const handleNavigate = (tab: AppNavTab) => {
     setActiveTab(tab);
@@ -78,17 +91,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   const mobilePrimaryTabs: NavItem[] = isAdminView
-    ? ADMIN_NAV
-    : [FARMER_NAV[0], FARMER_NAV[1], FARMER_NAV[4], FARMER_NAV[5]];
+    ? ADMIN_NAV.slice(0, 4)
+    : isExpertView
+      ? [...EXPERT_NAV, FARMER_NAV[0], FARMER_NAV[1]]
+      : [FARMER_NAV[0], FARMER_NAV[1], FARMER_NAV[4], FARMER_NAV[5]];
 
   return (
-    <div className="min-h-screen bg-[#F5F8F3] text-[#17211A] flex flex-col lg:flex-row">
-      {/* Desktop Persistent Sidebar (260px) */}
+    <div className="min-h-screen bg-[#F8FAF7] text-[#17211A] flex flex-col lg:flex-row">
+      {/* Desktop Persistent Sidebar */}
       <aside className="hidden lg:flex lg:flex-col lg:w-[260px] lg:fixed lg:inset-y-0 bg-white border-r border-[#D7E2D2] z-30">
         <div className="h-16 px-5 border-b border-[#D7E2D2] flex items-center justify-between">
           <button
             type="button"
-            onClick={() => handleNavigate(isAdmin ? 'admin-overview' : 'overview')}
+            onClick={() =>
+              handleNavigate(
+                isAdmin ? 'admin-overview' : isExpert ? 'expert-crops' : 'overview'
+              )
+            }
             className="font-display text-xl font-bold tracking-tight text-[#14532D] flex items-center gap-2 whitespace-nowrap"
           >
             <span className="w-7 h-7 rounded-lg bg-[#166534] text-white flex items-center justify-center">
@@ -97,19 +116,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             AgriSmart
           </button>
           <span className="text-[11px] font-mono text-[#166534] bg-[#DCFCE7] px-2 py-0.5 rounded-full font-semibold">
-            India
+            IN
           </span>
         </div>
 
-        {/* Workspace Switcher visible exclusively to authorized Admin */}
-        {isAdmin && (
+        {/* Workspace Switcher for Admin & Agricultural Expert */}
+        {(isAdmin || isExpert) && (
           <div className="px-4 pt-4">
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#E9EFE6]">
               <button
                 type="button"
                 onClick={() => handleNavigate('overview')}
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  !isAdminView
+                  !isAdminView && !isExpertView
                     ? 'bg-white text-[#14532D] shadow-xs'
                     : 'text-[#526157] hover:text-[#17211A]'
                 }`}
@@ -118,21 +137,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </button>
               <button
                 type="button"
-                onClick={() => handleNavigate('admin-overview')}
+                onClick={() => handleNavigate(isAdmin ? 'admin-overview' : 'expert-crops')}
                 className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                  isAdminView
+                  isAdminView || isExpertView
                     ? 'bg-white text-[#14532D] shadow-xs'
                     : 'text-[#526157] hover:text-[#17211A]'
                 }`}
               >
-                Admin View
+                {isAdmin ? 'Admin View' : 'Expert View'}
               </button>
             </div>
           </div>
         )}
 
         <nav aria-label="Main navigation" className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
-          {(isAdminView ? ADMIN_NAV : FARMER_NAV).map((item) => {
+          {activeNavList.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -144,7 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className={`w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-medium flex items-center gap-3 transition-colors text-left ${
                   active
                     ? 'bg-[#DCFCE7] text-[#14532D] font-semibold'
-                    : 'text-[#526157] hover:bg-[#F5F8F3] hover:text-[#17211A]'
+                    : 'text-[#526157] hover:bg-[#F8FAF7] hover:text-[#17211A]'
                 }`}
               >
                 <Icon className="w-[18px] h-[18px] shrink-0" aria-hidden="true" />
@@ -154,18 +173,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           })}
         </nav>
 
-        {/* User Footer */}
         <div className="p-4 border-t border-[#D7E2D2] space-y-3">
           <div className="min-w-0">
             <p className="text-sm font-semibold text-[#17211A] truncate">{user.displayName}</p>
-            <p className="text-xs text-[#526157] truncate">
-              {user.role === 'admin' ? 'Administrator' : 'Farmer'} · {user.district}, {user.state}
+            <p className="text-xs text-[#526157] truncate capitalize">
+              {user.role === 'admin'
+                ? 'Administrator'
+                : user.role === 'expert'
+                  ? 'Agricultural Expert'
+                  : 'Farmer'}{' '}
+              · {user.district}, {user.state}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void logout()}
-            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D7E2D2] bg-white hover:bg-[#F5F8F3] text-xs font-semibold text-[#526157] hover:text-[#17211A] flex items-center justify-center gap-2 transition-colors"
+            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-[#D7E2D2] bg-white hover:bg-[#F8FAF7] text-xs font-semibold text-[#526157] hover:text-[#17211A] flex items-center justify-center gap-2 transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
             {t.nav.signOut}
@@ -175,7 +198,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       {/* Main Column */}
       <div className="flex-1 flex flex-col lg:pl-[260px] min-w-0">
-        {/* Compact Sticky Top Bar */}
         <header className="sticky top-0 z-20 h-[52px] lg:h-16 bg-white/95 backdrop-blur-sm border-b border-[#D7E2D2] px-4 sm:px-6 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 min-w-0">
             <span className="lg:hidden font-display font-bold text-base text-[#14532D] whitespace-nowrap shrink-0">
@@ -190,9 +212,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
-            {/* Language Switcher (English / Hindi / Gujarati) */}
-            {!isAdminView && (
-              <div className="flex items-center gap-1 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] px-2 py-1">
+            {!isAdminView && !isExpertView && (
+              <div className="flex items-center gap-1 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] px-2 py-1">
                 <Globe className="w-3.5 h-3.5 text-[#166534] shrink-0" aria-hidden="true" />
                 <label htmlFor="ui-lang-select" className="sr-only">
                   Interface language
@@ -210,8 +231,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {/* Active Farm Selector on Desktop Header */}
-            {!isAdminView && farms.length > 0 && (
+            {!isAdminView && !isExpertView && farms.length > 0 && (
               <div className="hidden lg:flex items-center gap-1.5">
                 <MapPin className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
                 <label htmlFor="global-farm-select" className="sr-only">
@@ -221,7 +241,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   id="global-farm-select"
                   value={activeFarm?.id || ''}
                   onChange={(e) => setActiveFarmId(e.target.value)}
-                  className="min-h-[38px] max-w-[260px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm font-medium text-[#17211A] focus:outline-none focus:border-[#166534]"
+                  className="min-h-[38px] max-w-[260px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm font-medium text-[#17211A] focus:outline-none focus:border-[#166534]"
                 >
                   {farms.map((farm) => (
                     <option key={farm.id} value={farm.id}>
@@ -232,22 +252,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             )}
 
-            {isAdmin && (
+            {(isAdmin || isExpert) && (
               <button
                 type="button"
-                onClick={() => handleNavigate(isAdminView ? 'overview' : 'admin-overview')}
-                className="lg:hidden min-h-[36px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-xs font-semibold text-[#14532D] whitespace-nowrap shrink-0"
+                onClick={() =>
+                  handleNavigate(
+                    isAdminView || isExpertView
+                      ? 'overview'
+                      : isAdmin
+                        ? 'admin-overview'
+                        : 'expert-crops'
+                  )
+                }
+                className="lg:hidden min-h-[36px] px-3 py-1.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs font-semibold text-[#14532D] whitespace-nowrap shrink-0"
               >
-                {isAdminView ? 'Farmer View' : 'Admin View'}
+                {isAdminView || isExpertView ? 'Farmer View' : isAdmin ? 'Admin View' : 'Expert View'}
               </button>
             )}
           </div>
         </header>
 
-        {/* Main Viewport Content */}
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-7 pb-24 lg:pb-10">
-          {/* Mobile non-sticky Active Farm Bar */}
-          {!isAdminView && farms.length > 0 && (
+          {!isAdminView && !isExpertView && farms.length > 0 && (
             <div className="lg:hidden mb-4 flex items-center gap-2 bg-white border border-[#D7E2D2] rounded-2xl px-3.5 py-2">
               <MapPin className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />
               <label htmlFor="mobile-farm-select" className="text-xs font-medium text-[#526157] whitespace-nowrap">
@@ -336,7 +362,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
-              {(isAdminView ? ADMIN_NAV : FARMER_NAV).map((item) => {
+              {activeNavList.map((item) => {
                 const Icon = item.icon;
                 const active = activeTab === item.id;
                 return (
@@ -347,7 +373,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={`min-h-[52px] px-3.5 py-3 rounded-2xl border text-left flex items-center gap-2.5 text-sm font-medium ${
                       active
                         ? 'border-[#166534] bg-[#DCFCE7] text-[#14532D] font-semibold'
-                        : 'border-[#D7E2D2] bg-[#F5F8F3] text-[#17211A]'
+                        : 'border-[#D7E2D2] bg-[#F8FAF7] text-[#17211A]'
                     }`}
                   >
                     <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -377,4 +403,4 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-export type { FarmerNavTab, AdminNavTab };
+export type { FarmerNavTab, ExpertNavTab, AdminNavTab };

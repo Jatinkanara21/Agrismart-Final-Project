@@ -3,6 +3,7 @@ import type {
   AdminTelemetryResponse,
   ChatRequestInput,
   ChatResponse,
+  CropCatalogEntry,
   CropInput,
   CropRecommendationResponse,
   DecisionInput,
@@ -80,7 +81,14 @@ async function apiFetch<T>(
 }
 
 export const apiClient = {
-  getStatus: () => apiFetch<SystemStatusResponse>('/api/status', undefined, 8000),
+  getStatus: () => apiFetch<SystemStatusResponse>('/api/health', undefined, 8000),
+
+  getCrops: (season?: string) =>
+    apiFetch<{ crops: CropCatalogEntry[] }>(
+      season ? `/api/crops?season=${encodeURIComponent(season)}` : '/api/crops',
+      undefined,
+      8000
+    ),
 
   geocode: (query: string) =>
     apiFetch<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }>(
@@ -97,7 +105,7 @@ export const apiClient = {
     ),
 
   recommendCrop: (input: CropInput) =>
-    apiFetch<CropRecommendationResponse>('/api/crop', {
+    apiFetch<CropRecommendationResponse>('/api/recommendations', {
       method: 'POST',
       body: JSON.stringify(input),
     }),
@@ -120,7 +128,7 @@ export const apiClient = {
     }),
 
   generateDecisionPlan: (input: DecisionInput) =>
-    apiFetch<DecisionPlanResponse>('/api/decision', {
+    apiFetch<DecisionPlanResponse>('/api/decision-engine', {
       method: 'POST',
       body: JSON.stringify(input),
     }),

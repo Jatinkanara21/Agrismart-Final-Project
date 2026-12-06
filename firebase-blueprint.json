@@ -2,13 +2,13 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Farmer or administrator profile with regional farming defaults. PII restricted to owner or admin.",
+      "description": "Farmer, Agricultural Expert, or Administrator profile. PII restricted to owner or admin.",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
         "email": { "type": "string", "format": "email", "maxLength": 200 },
-        "role": { "type": "string", "enum": ["farmer", "admin"] },
+        "role": { "type": "string", "enum": ["farmer", "expert", "admin"] },
         "phone": { "type": "string", "maxLength": 30 },
         "state": { "type": "string", "maxLength": 80 },
         "district": { "type": "string", "maxLength": 80 },
@@ -33,7 +33,7 @@
     },
     "FarmPlot": {
       "title": "FarmPlot",
-      "description": "Individual farm plot owned by a farmer with South Asian acreage, soil profile, GPS coordinates, and season.",
+      "description": "Individual farm plot owned by a farmer with Indian acreage, soil profile, GPS coordinates, and season.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -64,9 +64,30 @@
       },
       "required": ["id", "ownerId", "name", "district", "state", "latitude", "longitude", "areaAcres", "soilType", "irrigationType", "season", "nitrogen", "phosphorus", "potassium", "soilPh", "createdAt", "updatedAt"]
     },
+    "CropCatalogEntry": {
+      "title": "CropCatalogEntry",
+      "description": "Curated Indian crop agronomy record managed by Agricultural Experts and Administrators.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "cropName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "localName": { "type": "string", "maxLength": 100 },
+        "season": { "type": "string", "enum": ["Kharif", "Rabi", "Zaid"] },
+        "waterNeed": { "type": "string", "enum": ["Low", "Moderate", "High"] },
+        "durationDays": { "type": "string", "maxLength": 40 },
+        "avgYieldQuintalsPerAcre": { "type": "number" },
+        "sowingWindow": { "type": "string", "maxLength": 80 },
+        "fertilizerGuidance": { "type": "string", "maxLength": 500 },
+        "irrigationGuidance": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "cropName", "season", "waterNeed", "durationDays", "avgYieldQuintalsPerAcre", "createdBy", "createdAt", "updatedAt"]
+    },
     "AnalysisRecord": {
       "title": "AnalysisRecord",
-      "description": "Saved agricultural AI analysis record across crop recommendation, plant disease detection, yield prediction, and decision engine.",
+      "description": "Saved AI analysis record across crop_recommendations, disease_detections, yield_predictions, and decision plans.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -83,6 +104,27 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "farmId", "farmName", "moduleType", "source", "model", "title", "summary", "severity", "createdAt"]
+    },
+    "WeatherRecordEntry": {
+      "title": "WeatherRecordEntry",
+      "description": "Saved weather observation snapshot from Open-Meteo for a farm location.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "locationLabel": { "type": "string", "maxLength": 120 },
+        "latitude": { "type": "number" },
+        "longitude": { "type": "number" },
+        "temperatureC": { "type": "number" },
+        "humidityPct": { "type": "number" },
+        "precipitationMm": { "type": "number" },
+        "windSpeedKmh": { "type": "number" },
+        "condition": { "type": "string", "maxLength": 80 },
+        "source": { "type": "string", "enum": ["LIVE_OPEN_METEO", "UNAVAILABLE", "DEMO"] },
+        "fetchedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "locationLabel", "latitude", "longitude", "temperatureC", "source", "createdAt"]
     },
     "ChatMessage": {
       "title": "ChatMessage",
@@ -101,7 +143,7 @@
     },
     "RegionalAdvisory": {
       "title": "RegionalAdvisory",
-      "description": "Regional agricultural alert or guidance broadcast by admins to farmers.",
+      "description": "Regional agricultural alert or notification broadcast by admins/experts.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -136,36 +178,71 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "ownerId", "farmId", "farmName", "activityType", "date", "summary", "createdAt"]
+    },
+    "AdminLogEntry": {
+      "title": "AdminLogEntry",
+      "description": "Administrative audit log entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 80 },
+        "target": { "type": "string", "maxLength": 160 },
+        "details": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorId", "actorEmail", "action", "target", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
-      "description": "Farmer and admin profile documents. PII restricted to owner or admin."
+      "description": "Farmer, expert, and admin profile documents. PII restricted to owner or admin."
     },
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Trusted admin role assignment documents readable only by owner or admin."
+      "description": "Trusted admin role assignment documents readable only by admin."
     },
     "/farms/{farmId}": {
       "schema": { "$ref": "#/entities/FarmPlot" },
       "description": "Farm plot documents owned by individual farmers."
     },
-    "/analyses/{analysisId}": {
+    "/crops/{cropId}": {
+      "schema": { "$ref": "#/entities/CropCatalogEntry" },
+      "description": "Master Indian crop catalog managed by experts and admins."
+    },
+    "/crop_recommendations/{recordId}": {
       "schema": { "$ref": "#/entities/AnalysisRecord" },
-      "description": "Saved AI module analysis history records linked to a farmer and farm plot."
+      "description": "Owner-isolated saved crop recommendations."
     },
-    "/chatMessages/{messageId}": {
-      "schema": { "$ref": "#/entities/ChatMessage" },
-      "description": "AgriBot AI chat messages belonging to a farmer."
+    "/disease_detections/{recordId}": {
+      "schema": { "$ref": "#/entities/AnalysisRecord" },
+      "description": "Owner-isolated saved leaf disease detection records."
     },
-    "/advisories/{advisoryId}": {
-      "schema": { "$ref": "#/entities/RegionalAdvisory" },
-      "description": "Regional farming advisories published by admins and readable by authenticated farmers."
+    "/yield_predictions/{recordId}": {
+      "schema": { "$ref": "#/entities/AnalysisRecord" },
+      "description": "Owner-isolated saved crop yield prediction records."
     },
-    "/farmActivities/{activityId}": {
+    "/weather_records/{recordId}": {
+      "schema": { "$ref": "#/entities/WeatherRecordEntry" },
+      "description": "Owner-isolated Open-Meteo weather snapshot history."
+    },
+    "/farming_activities/{activityId}": {
       "schema": { "$ref": "#/entities/FarmActivityRecord" },
-      "description": "Owner-isolated farm activity records for sowing, irrigation, fertilizer, spraying, and harvest logs."
+      "description": "Owner-isolated farm activity records."
+    },
+    "/conversations/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Owner-isolated AgriBot AI conversation turns."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/RegionalAdvisory" },
+      "description": "Farming notifications and regional advisories published by admins/experts."
+    },
+    "/admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminLogEntry" },
+      "description": "Administrator-only audit and system activity logs."
     }
   }
 }

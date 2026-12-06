@@ -1,5 +1,14 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  createUserWithEmailAndPassword,
+  onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+  updateProfile as updateFirebaseAuthProfile,
+} from 'firebase/auth';
 import {
   auth,
   BOOTSTRAPPED_ADMIN_EMAIL,
@@ -10,15 +19,19 @@ import { firestoreRepo, type DataRepository } from '../lib/repository';
 import { apiClient } from '../lib/apiClient';
 import { normalizeUiLanguage, UI_TRANSLATIONS, type UiDictionary, type UiLanguage } from '../i18n/translations';
 import type {
+  AdminLogEntry,
   AdminTelemetryResponse,
   AnalysisRecord,
   AppNavTab,
   ChatMessage,
+  CropCatalogEntry,
   FarmActivityRecord,
   FarmPlot,
+  ModuleType,
   RegionalAdvisory,
   SystemStatusResponse,
   UserProfile,
+  WeatherRecordEntry,
   WeatherReport,
 } from '../types/agrismart';
 
@@ -30,12 +43,24 @@ function isAuthorizedAdminProfile(profile: UserProfile | null): boolean {
   );
 }
 
+interface RegisterEmailInput {
+  displayName: string;
+  email: string;
+  password: string;
+  role: 'farmer' | 'expert';
+  state: string;
+  district: string;
+}
+
 interface AgriContextValue {
   authReady: boolean;
   firebaseAvailable: boolean;
   user: UserProfile | null;
+  emailVerified: boolean;
   isAdmin: boolean;
+  isExpert: boolean;
   authError: string | null;
+  authNotice: string | null;
   activeTab: AppNavTab;
   setActiveTab: (tab: AppNavTab) => void;
   uiLanguage: UiLanguage;
@@ -48,11 +73,14 @@ interface AgriContextValue {
   setActiveFarmId: (farmId: string) => void;
   analyses: AnalysisRecord[];
   farmActivities: FarmActivityRecord[];
+  weatherRecords: WeatherRecordEntry[];
+  cropsCatalog: CropCatalogEntry[];
   chatMessages: ChatMessage[];
   advisories: RegionalAdvisory[];
   allUsers: UserProfile[];
   allFarms: FarmPlot[];
   allAnalyses: AnalysisRecord[];
+  adminLogs: AdminLogEntry[];
   adminTelemetry: AdminTelemetryResponse | null;
   refreshAdminTelemetry: () => Promise<void>;
   weather: WeatherReport | null;
@@ -61,19 +89,29 @@ interface AgriContextValue {
   systemStatus: SystemStatusResponse | null;
   dataLoading: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, password: string) => Promise<void>;
+  registerWithEmail: (input: RegisterEmailInput) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  resendVerificationEmail: () => Promise<void>;
+  refreshEmailVerification: () => Promise<void>;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
   refreshWeather: (lat?: number, lon?: number, label?: string) => Promise<void>;
   updateProfile: (updates: Partial<UserProfile>) => Promise<void>;
+  updateUserRoleByAdmin: (uid: string, role: 'farmer' | 'expert') => Promise<void>;
   createFarm: (farm: Omit<FarmPlot, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>) => Promise<FarmPlot>;
   updateFarm: (farmId: string, updates: Partial<FarmPlot>) => Promise<void>;
   deleteFarm: (farmId: string) => Promise<void>;
   saveAnalysis: (record: Omit<AnalysisRecord, 'id' | 'ownerId' | 'createdAt'>) => Promise<AnalysisRecord>;
-  deleteAnalysis: (analysisId: string) => Promise<void>;
+  deleteAnalysis: (analysisId: string, moduleType: ModuleType) => Promise<void>;
   saveFarmActivity: (
     activity: Omit<FarmActivityRecord, 'id' | 'ownerId' | 'createdAt'>
   ) => Promise<FarmActivityRecord>;
   deleteFarmActivity: (activityId: string) => Promise<void>;
+  saveCropCatalogItem: (
+    crop: Omit<CropCatalogEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => Promise<void>;
+  deleteCropCatalogItem: (cropId: string) => Promise<void>;
   saveChatTurn: (msg: Omit<ChatMessage, 'id' | 'ownerId' | 'createdAt'>) => Promise<ChatMessage>;
   clearChat: () => Promise<void>;
   createAdvisory: (
@@ -88,7 +126,15 @@ const AgriContext = createContext<AgriContextValue | null>(null);
 export function AgriProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [emailVerified, setEmailVerified] = useState(true);
+  const [pendingRegMeta, setPendingRegMeta] = useState<{
+    role: 'farmer' | 'expert';
+    state: string;
+    district: string;
+    displayName: string;
+  } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [activeTabState, setActiveTabState] = useState<AppNavTab>('overview');
   const [uiLanguage, setUiLanguageState] = useState<UiLanguage>('English');
   const [textModelChoice, setTextModelChoice] = useState<'llama3.2' | 'qwen2.5'>('llama3.2');
@@ -97,12 +143,15 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   const [activeFarmId, setActiveFarmId] = useState<string>('');
   const [analyses, setAnalyses] = useState<AnalysisRecord[]>([]);
   const [farmActivities, setFarmActivities] = useState<FarmActivityRecord[]>([]);
+  const [weatherRecords, setWeatherRecords] = useState<WeatherRecordEntry[]>([]);
+  const [cropsCatalog, setCropsCatalog] = useState<CropCatalogEntry[]>([]);
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>([]);
   const [advisories, setAdvisories] = useState<RegionalAdvisory[]>([]);
 
   const [allUsers, setAllUsers] = useState<UserProfile[]>([]);
   const [allFarms, setAllFarms] = useState<FarmPlot[]>([]);
   const [allAnalyses, setAllAnalyses] = useState<AnalysisRecord[]>([]);
+  const [adminLogs, setAdminLogs] = useState<AdminLogEntry[]>([]);
   const [adminTelemetry, setAdminTelemetry] = useState<AdminTelemetryResponse | null>(null);
 
   const [weather, setWeather] = useState<WeatherReport | null>(null);
@@ -113,6 +162,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
 
   const repo: DataRepository = firestoreRepo;
   const isAdmin = useMemo(() => isAuthorizedAdminProfile(user), [user]);
+  const isExpert = useMemo(() => user?.role === 'expert', [user]);
   const t = useMemo(() => UI_TRANSLATIONS[uiLanguage], [uiLanguage]);
 
   const setActiveTab = useCallback(
@@ -121,7 +171,16 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         setActiveTabState('overview');
         return;
       }
+      if (tab.startsWith('expert-') && user?.role !== 'expert' && !isAuthorizedAdminProfile(user)) {
+        setActiveTabState('overview');
+        return;
+      }
       setActiveTabState(tab);
+      try {
+        window.location.hash = `#/${tab}`;
+      } catch {
+        // Ignore hash write errors in restricted contexts
+      }
     },
     [user]
   );
@@ -140,15 +199,37 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const loadCropsCatalog = useCallback(async () => {
+    try {
+      const [dbCrops, apiCropsRes] = await Promise.all([
+        repo.listCrops().catch(() => []),
+        apiClient.getCrops().catch(() => ({ crops: [] })),
+      ]);
+      const combined = [...dbCrops];
+      for (const c of apiCropsRes.crops) {
+        if (!combined.some((existing) => existing.cropName.toLowerCase() === c.cropName.toLowerCase())) {
+          combined.push(c);
+        }
+      }
+      setCropsCatalog(combined);
+    } catch {
+      // Ignore transient error
+    }
+  }, [repo]);
+
   const refreshAdminTelemetry = useCallback(async () => {
     if (!isAuthorizedAdminProfile(user)) return;
     try {
-      const telemetry = await apiClient.getAdminHealth();
+      const [telemetry, logs] = await Promise.all([
+        apiClient.getAdminHealth(),
+        repo.listAdminLogs().catch(() => []),
+      ]);
       setAdminTelemetry(telemetry);
+      setAdminLogs(logs);
     } catch {
       // Admin telemetry error handled gracefully
     }
-  }, [user]);
+  }, [user, repo]);
 
   const refreshWeather = useCallback(
     async (lat?: number, lon?: number, label?: string) => {
@@ -162,13 +243,31 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       try {
         const report = await apiClient.getWeather(targetLat, targetLon, targetLabel);
         setWeather(report);
+        if (user && emailVerified) {
+          void repo
+            .saveWeatherRecord({
+              ownerId: user.uid,
+              locationLabel: report.locationLabel,
+              latitude: report.latitude,
+              longitude: report.longitude,
+              temperatureC: report.current.temperatureC,
+              humidityPct: report.current.humidityPct,
+              precipitationMm: report.current.precipitationMm,
+              windSpeedKmh: report.current.windSpeedKmh,
+              condition: report.current.condition,
+              source: report.source,
+              fetchedAt: report.fetchedAt,
+            })
+            .then((saved) => setWeatherRecords((prev) => [saved, ...prev.slice(0, 14)]))
+            .catch(() => {});
+        }
       } catch (err) {
         setWeatherError(err instanceof Error ? err.message : 'Unable to fetch live weather forecast.');
       } finally {
         setWeatherLoading(false);
       }
     },
-    [activeFarm]
+    [activeFarm, user, emailVerified, repo]
   );
 
   const hydrateWorkspace = useCallback(
@@ -176,12 +275,21 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       setDataLoading(true);
       try {
         const authorizedAdmin = isAuthorizedAdminProfile(profile);
-        const [userFarms, userAnalyses, userActivities, userChats, activeAdvisories] = await Promise.all([
+        const canManageAdvisories = authorizedAdmin || profile.role === 'expert';
+        const [
+          userFarms,
+          userAnalyses,
+          userActivities,
+          userWeatherRecs,
+          userChats,
+          activeAdvisories,
+        ] = await Promise.all([
           targetRepo.listFarms(profile.uid, false),
           targetRepo.listAnalyses(profile.uid, false),
           targetRepo.listFarmActivities(profile.uid).catch(() => []),
+          targetRepo.listWeatherRecords(profile.uid).catch(() => []),
           targetRepo.listChatMessages(profile.uid),
-          targetRepo.listAdvisories(authorizedAdmin),
+          targetRepo.listAdvisories(canManageAdvisories),
         ]);
 
         let resolvedFarms = userFarms;
@@ -211,32 +319,37 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         );
         setAnalyses(userAnalyses);
         setFarmActivities(userActivities);
+        setWeatherRecords(userWeatherRecs);
         setChatMessages(userChats);
         setAdvisories(activeAdvisories);
         setUiLanguageState(normalizeUiLanguage(profile.preferredLanguage));
+        await loadCropsCatalog();
 
         if (authorizedAdmin) {
-          const [usersList, farmsList, analysesList, telemetry] = await Promise.all([
+          const [usersList, farmsList, analysesList, telemetry, logs] = await Promise.all([
             targetRepo.listAllUsers().catch(() => [profile]),
             targetRepo.listFarms(profile.uid, true).catch(() => resolvedFarms),
             targetRepo.listAnalyses(profile.uid, true).catch(() => userAnalyses),
             apiClient.getAdminHealth().catch(() => null),
+            targetRepo.listAdminLogs().catch(() => []),
           ]);
           setAllUsers(usersList);
           setAllFarms(farmsList);
           setAllAnalyses(analysesList);
           setAdminTelemetry(telemetry);
+          setAdminLogs(logs);
         } else {
           setAllUsers([]);
           setAllFarms([]);
           setAllAnalyses([]);
           setAdminTelemetry(null);
+          setAdminLogs([]);
         }
       } finally {
         setDataLoading(false);
       }
     },
-    []
+    [loadCropsCatalog]
   );
 
   useEffect(() => {
@@ -256,15 +369,39 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!active) return;
       if (fbUser) {
+        setEmailVerified(fbUser.emailVerified);
+        if (!fbUser.emailVerified) {
+          setUser({
+            uid: fbUser.uid,
+            displayName: fbUser.displayName || pendingRegMeta?.displayName || 'Farmer',
+            email: fbUser.email || '',
+            role: pendingRegMeta?.role || 'farmer',
+            state: pendingRegMeta?.state || 'Gujarat',
+            district: pendingRegMeta?.district || 'Anand',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
+          });
+          setAuthReady(true);
+          return;
+        }
+
         try {
           setAuthError(null);
           const profile = await firestoreRepo.getOrCreateUserProfile(fbUser.uid, {
-            displayName: fbUser.displayName || 'Farmer',
+            displayName: fbUser.displayName || pendingRegMeta?.displayName || 'Farmer',
             email: fbUser.email || '',
+            role: pendingRegMeta?.role,
+            state: pendingRegMeta?.state,
+            district: pendingRegMeta?.district,
           });
           if (!active) return;
           setUser(profile);
-          setActiveTabState(isAuthorizedAdminProfile(profile) ? 'admin-overview' : 'overview');
+          const defaultTab: AppNavTab = isAuthorizedAdminProfile(profile)
+            ? 'admin-overview'
+            : profile.role === 'expert'
+              ? 'expert-crops'
+              : 'overview';
+          setActiveTabState(defaultTab);
           await hydrateWorkspace(profile, firestoreRepo);
         } catch (err) {
           setAuthError(
@@ -277,14 +414,17 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         }
       } else {
         setUser(null);
+        setEmailVerified(true);
         setFarms([]);
         setAnalyses([]);
         setFarmActivities([]);
+        setWeatherRecords([]);
         setChatMessages([]);
         setAdvisories([]);
         setAllUsers([]);
         setAllFarms([]);
         setAllAnalyses([]);
+        setAdminLogs([]);
         setAdminTelemetry(null);
         setActiveTabState('overview');
         setAuthReady(true);
@@ -295,31 +435,31 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [hydrateWorkspace]);
+  }, [hydrateWorkspace, pendingRegMeta]);
 
   useEffect(() => {
-    if (user && activeFarm) {
+    if (user && emailVerified && activeFarm) {
       void refreshWeather(
         activeFarm.latitude,
         activeFarm.longitude,
         `${activeFarm.district}, ${activeFarm.state}`
       );
-    } else if (user && !activeFarm && !weather) {
+    } else if (user && emailVerified && !activeFarm && !weather) {
       void refreshWeather(22.5645, 72.9289, `${user.district || 'Anand'}, ${user.state || 'Gujarat'}`);
     }
-  }, [user, activeFarm?.id]);
+  }, [user?.uid, emailVerified, activeFarm?.id]);
 
   const setUiLanguage = useCallback(
     (lang: UiLanguage) => {
       setUiLanguageState(lang);
-      if (user) {
+      if (user && emailVerified) {
         void repo
           .updateUserProfile(user.uid, { preferredLanguage: lang })
           .then((updated) => setUser(updated))
           .catch(() => {});
       }
     },
-    [user, repo]
+    [user, emailVerified, repo]
   );
 
   const signInWithGoogle = useCallback(async () => {
@@ -328,6 +468,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     setAuthError(null);
+    setAuthNotice(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
@@ -340,27 +481,115 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const signInWithEmail = useCallback(async (email: string, password: string) => {
+    if (!auth) {
+      setAuthError('Firebase Auth is not configured in this environment.');
+      return;
+    }
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Email sign-in failed.';
+      setAuthError(msg.replace('Firebase: ', ''));
+    }
+  }, []);
+
+  const registerWithEmail = useCallback(async (input: RegisterEmailInput) => {
+    if (!auth) {
+      setAuthError('Firebase Auth is not configured in this environment.');
+      return;
+    }
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      setPendingRegMeta({
+        role: input.role,
+        state: input.state,
+        district: input.district,
+        displayName: input.displayName,
+      });
+      const cred = await createUserWithEmailAndPassword(auth, input.email.trim(), input.password);
+      await updateFirebaseAuthProfile(cred.user, { displayName: input.displayName.trim() });
+      await sendEmailVerification(cred.user);
+      setAuthNotice(
+        `Verification link sent to ${input.email.trim()}. Please verify your email address to activate cloud sync.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Registration failed.';
+      setAuthError(msg.replace('Firebase: ', ''));
+    }
+  }, []);
+
+  const sendPasswordReset = useCallback(async (email: string) => {
+    if (!auth) {
+      setAuthError('Firebase Auth is not configured in this environment.');
+      return;
+    }
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+      setAuthNotice(`Password reset link sent to ${email.trim()}. Check your inbox and spam folder.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not send password reset email.';
+      setAuthError(msg.replace('Firebase: ', ''));
+    }
+  }, []);
+
+  const resendVerificationEmail = useCallback(async () => {
+    if (!auth?.currentUser) return;
+    setAuthError(null);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      setAuthNotice(`Verification email resent to ${auth.currentUser.email}.`);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+    }
+  }, []);
+
+  const refreshEmailVerification = useCallback(async () => {
+    if (!auth?.currentUser) return;
+    await auth.currentUser.reload();
+    setEmailVerified(auth.currentUser.emailVerified);
+    if (auth.currentUser.emailVerified) {
+      const profile = await firestoreRepo.getOrCreateUserProfile(auth.currentUser.uid, {
+        displayName: auth.currentUser.displayName || pendingRegMeta?.displayName || 'Farmer',
+        email: auth.currentUser.email || '',
+        role: pendingRegMeta?.role,
+        state: pendingRegMeta?.state,
+        district: pendingRegMeta?.district,
+      });
+      setUser(profile);
+      await hydrateWorkspace(profile, firestoreRepo);
+    }
+  }, [pendingRegMeta, hydrateWorkspace]);
+
   const logout = useCallback(async () => {
     if (auth?.currentUser) {
       await signOut(auth).catch(() => {});
     }
     setUser(null);
+    setEmailVerified(true);
     setFarms([]);
     setAnalyses([]);
     setFarmActivities([]);
+    setWeatherRecords([]);
     setChatMessages([]);
     setAdvisories([]);
     setAllUsers([]);
     setAllFarms([]);
     setAllAnalyses([]);
+    setAdminLogs([]);
     setAdminTelemetry(null);
     setActiveTabState('overview');
   }, []);
 
   const refreshData = useCallback(async () => {
-    if (!user) return;
+    if (!user || !emailVerified) return;
     await hydrateWorkspace(user, repo);
-  }, [user, repo, hydrateWorkspace]);
+  }, [user, emailVerified, repo, hydrateWorkspace]);
 
   const updateProfile = useCallback(
     async (updates: Partial<UserProfile>) => {
@@ -370,6 +599,25 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       if (updates.preferredLanguage) {
         setUiLanguageState(normalizeUiLanguage(updates.preferredLanguage));
       }
+    },
+    [user, repo]
+  );
+
+  const updateUserRoleByAdmin = useCallback(
+    async (uid: string, role: 'farmer' | 'expert') => {
+      if (!isAuthorizedAdminProfile(user) || !user) {
+        throw new Error('Administrator access required.');
+      }
+      await repo.updateUserRoleByAdmin(uid, role);
+      setAllUsers((prev) => prev.map((u) => (u.uid === uid ? { ...u, role } : u)));
+      const log = await repo.saveAdminLog({
+        actorId: user.uid,
+        actorEmail: user.email,
+        action: 'UPDATE_USER_ROLE',
+        target: uid,
+        details: `Changed user role to ${role}`,
+      });
+      setAdminLogs((prev) => [log, ...prev]);
     },
     [user, repo]
   );
@@ -426,8 +674,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   );
 
   const deleteAnalysis = useCallback(
-    async (analysisId: string) => {
-      await repo.deleteAnalysis(analysisId);
+    async (analysisId: string, moduleType: ModuleType) => {
+      await repo.deleteAnalysis(analysisId, moduleType);
       setAnalyses((prev) => prev.filter((a) => a.id !== analysisId));
       setAllAnalyses((prev) => prev.filter((a) => a.id !== analysisId));
     },
@@ -452,6 +700,38 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     [repo]
   );
 
+  const saveCropCatalogItem = useCallback(
+    async (crop: Omit<CropCatalogEntry, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>) => {
+      if (!user || (!isAuthorizedAdminProfile(user) && user.role !== 'expert')) {
+        throw new Error('Expert or Administrator access required.');
+      }
+      const saved = await repo.saveCrop({ ...crop, createdBy: user.uid });
+      setCropsCatalog((prev) => [saved, ...prev]);
+      if (isAuthorizedAdminProfile(user)) {
+        const log = await repo.saveAdminLog({
+          actorId: user.uid,
+          actorEmail: user.email,
+          action: 'ADD_CROP_CATALOG',
+          target: saved.cropName,
+          details: `${saved.season} crop added to catalog`,
+        });
+        setAdminLogs((prev) => [log, ...prev]);
+      }
+    },
+    [user, repo]
+  );
+
+  const deleteCropCatalogItem = useCallback(
+    async (cropId: string) => {
+      if (!user || (!isAuthorizedAdminProfile(user) && user.role !== 'expert')) {
+        throw new Error('Expert or Administrator access required.');
+      }
+      await repo.deleteCrop(cropId);
+      setCropsCatalog((prev) => prev.filter((c) => c.id !== cropId));
+    },
+    [user, repo]
+  );
+
   const saveChatTurn = useCallback(
     async (msg: Omit<ChatMessage, 'id' | 'ownerId' | 'createdAt'>) => {
       if (!user) throw new Error('Sign in required.');
@@ -472,8 +752,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     async (
       advisory: Omit<RegionalAdvisory, 'id' | 'authorId' | 'authorName' | 'createdAt' | 'updatedAt'>
     ) => {
-      if (!isAuthorizedAdminProfile(user) || !user) {
-        throw new Error('Administrator access required.');
+      if (!user || (!isAuthorizedAdminProfile(user) && user.role !== 'expert')) {
+        throw new Error('Expert or Administrator access required.');
       }
       const created = await repo.createAdvisory({
         ...advisory,
@@ -481,14 +761,24 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         authorName: user.displayName,
       });
       setAdvisories((prev) => [created, ...prev]);
+      if (isAuthorizedAdminProfile(user)) {
+        const log = await repo.saveAdminLog({
+          actorId: user.uid,
+          actorEmail: user.email,
+          action: 'PUBLISH_NOTIFICATION',
+          target: created.title,
+          details: `Region: ${created.region} (${created.severity})`,
+        });
+        setAdminLogs((prev) => [log, ...prev]);
+      }
     },
     [user, repo]
   );
 
   const toggleAdvisory = useCallback(
     async (advisoryId: string, active: boolean) => {
-      if (!isAuthorizedAdminProfile(user)) {
-        throw new Error('Administrator access required.');
+      if (!user || (!isAuthorizedAdminProfile(user) && user.role !== 'expert')) {
+        throw new Error('Expert or Administrator access required.');
       }
       await repo.toggleAdvisoryActive(advisoryId, active);
       setAdvisories((prev) => prev.map((a) => (a.id === advisoryId ? { ...a, active } : a)));
@@ -498,8 +788,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAdvisory = useCallback(
     async (advisoryId: string) => {
-      if (!isAuthorizedAdminProfile(user)) {
-        throw new Error('Administrator access required.');
+      if (!user || (!isAuthorizedAdminProfile(user) && user.role !== 'expert')) {
+        throw new Error('Expert or Administrator access required.');
       }
       await repo.deleteAdvisory(advisoryId);
       setAdvisories((prev) => prev.filter((a) => a.id !== advisoryId));
@@ -511,8 +801,11 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     authReady,
     firebaseAvailable,
     user,
+    emailVerified,
     isAdmin,
+    isExpert,
     authError,
+    authNotice,
     activeTab: activeTabState,
     setActiveTab,
     uiLanguage,
@@ -525,11 +818,14 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     setActiveFarmId,
     analyses,
     farmActivities,
+    weatherRecords,
+    cropsCatalog,
     chatMessages,
     advisories,
     allUsers,
     allFarms,
     allAnalyses,
+    adminLogs,
     adminTelemetry,
     refreshAdminTelemetry,
     weather,
@@ -538,10 +834,16 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     systemStatus,
     dataLoading,
     signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    sendPasswordReset,
+    resendVerificationEmail,
+    refreshEmailVerification,
     logout,
     refreshData,
     refreshWeather,
     updateProfile,
+    updateUserRoleByAdmin,
     createFarm,
     updateFarm,
     deleteFarm,
@@ -549,6 +851,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     deleteAnalysis,
     saveFarmActivity,
     deleteFarmActivity,
+    saveCropCatalogItem,
+    deleteCropCatalogItem,
     saveChatTurn,
     clearChat,
     createAdvisory,

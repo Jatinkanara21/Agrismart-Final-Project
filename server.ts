@@ -14,10 +14,12 @@ import {
   runYieldPrediction,
 } from './server/ollama.ts';
 import { fetchLiveWeatherForecast, geocodeLocation, getWeatherHealthStatus } from './server/weather.ts';
+import { DEFAULT_INDIAN_CROP_CATALOG } from './server/cropCatalog.ts';
 import {
   createRateLimiter,
   getTelemetrySnapshot,
   incrementApiRequests,
+  isAuthorizedAdminEmail,
   optionalAuth,
   recordModuleUsage,
   recordServerError,
@@ -30,6 +32,7 @@ import {
   deleteFarmFromFirestore,
   getAdminStatsSummary,
   getFarmFromFirestore,
+  listCollectionForAdmin,
   listUserFarmsFromFirestore,
 } from './server/firestoreRest.ts';
 import {
@@ -100,7 +103,7 @@ export function createApp() {
   app.use('/api', generalApiLimiter);
   app.use('/api', optionalAuth);
 
-  // --- 1. Health & Safe Configuration Status (/api/status, /api/health) ---
+  // --- 1. Health & Configuration Status (/api/health, /api/status) ---
   const handleStatus = (_req: Request, res: Response) => {
     const cfg = getOllamaConfig();
     const telemetry = getTelemetrySnapshot();
@@ -121,7 +124,38 @@ export function createApp() {
   app.get('/api/status', handleStatus);
   app.get('/api/health', handleStatus);
 
-  // --- 2. Weather Group (/api/weather, /api/weather/geocode, /api/weather/forecast) ---
+  // --- 2. Authentication Verification Group (/api/auth) ---
+  app.get('/api/auth/me', requireAuth, (req: AuthenticatedRequest, res: Response) => {
+    const u = req.user!;
+    res.json({
+      uid: u.uid,
+      email: u.email,
+      emailVerified: u.emailVerified,
+      isAdmin: isAuthorizedAdminEmail(u.email, u.emailVerified),
+    });
+  });
+
+  // --- 3. Farmers Profile Group (/api/farmers) ---
+  app.get('/api/farmers/profile', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    const u = req.user!;
+    res.json({
+      uid: u.uid,
+      email: u.email,
+      displayName: u.name || 'Farmer',
+      emailVerified: u.emailVerified,
+    });
+  });
+
+  // --- 4. Crops Catalog Group (/api/crops) ---
+  app.get('/api/crops', (req: Request, res: Response) => {
+    const season = sanitizeString(req.query.season, 20);
+    const list = season
+      ? DEFAULT_INDIAN_CROP_CATALOG.filter((c) => c.season.toLowerCase() === season.toLowerCase())
+      : DEFAULT_INDIAN_CROP_CATALOG;
+    res.json({ crops: list });
+  });
+
+  // --- 5. Weather Group (/api/weather, /api/weather/geocode, /api/weather/forecast) ---
   app.get('/api/weather/geocode', async (req, res) => {
     const q = sanitizeString(req.query.q, 80);
     if (q.length < 2) {
@@ -165,7 +199,7 @@ export function createApp() {
   app.get('/api/weather', handleWeatherForecast);
   app.get('/api/weather/forecast', handleWeatherForecast);
 
-  // --- 3. Crop Recommendation (/api/crop & /api/ai/crop) ---
+  // --- 6. Crop Recommendation (/api/recommendations, /api/crop, /api/ai/crop) ---
   const handleCrop = async (req: Request, res: Response) => {
     recordModuleUsage('crop');
     const body = req.body as Partial<CropInput>;
@@ -189,7 +223,12 @@ export function createApp() {
       season: body.season || 'Kharif',
       district: sanitizeString(body.district, 80) || 'Anand',
       state: sanitizeString(body.state, 80) || 'Gujarat',
-      modelOverride: body.modelOverride === 'qwen2.5' ? 'qwen2.5' : body.modelOverride === 'llama3.2' ? 'llama3.2' : undefined,
+      modelOverride:
+        body.modelOverride === 'qwen2.5'
+          ? 'qwen2.5'
+          : body.modelOverride === 'llama3.2'
+            ? 'llama3.2'
+            : undefined,
     };
 
     try {
@@ -197,14 +236,15 @@ export function createApp() {
       res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Crop recommendation failed.';
-      recordServerError('/api/crop', 502, msg);
+      recordServerError('/api/recommendations', 502, msg);
       res.status(502).json({ error: msg });
     }
   };
+  app.post('/api/recommendations', aiApiLimiter, handleCrop);
   app.post('/api/crop', aiApiLimiter, handleCrop);
   app.post('/api/ai/crop', aiApiLimiter, handleCrop);
 
-  // --- 4. Plant Disease Detection (/api/disease & /api/ai/disease) ---
+  // --- 7. Plant Disease Detection (/api/disease, /api/ai/disease) ---
   const handleDisease = async (req: Request, res: Response) => {
     recordModuleUsage('disease');
     const body = req.body as Partial<DiseaseInput>;
@@ -254,7 +294,7 @@ export function createApp() {
   app.post('/api/disease', aiApiLimiter, handleDisease);
   app.post('/api/ai/disease', aiApiLimiter, handleDisease);
 
-  // --- 5. Crop Yield Prediction (/api/yield & /api/ai/yield) ---
+  // --- 8. Crop Yield Prediction (/api/yield, /api/ai/yield) ---
   const handleYield = async (req: Request, res: Response) => {
     recordModuleUsage('yield');
     const body = req.body as Partial<YieldInput>;
@@ -282,7 +322,12 @@ export function createApp() {
       previousHarvestQuintalsPerAcre:
         Number.isFinite(prevHarvest) && prevHarvest > 0 ? prevHarvest : undefined,
       previousHarvestNotes: sanitizeString(body.previousHarvestNotes, 200),
-      modelOverride: body.modelOverride === 'qwen2.5' ? 'qwen2.5' : body.modelOverride === 'llama3.2' ? 'llama3.2' : undefined,
+      modelOverride:
+        body.modelOverride === 'qwen2.5'
+          ? 'qwen2.5'
+          : body.modelOverride === 'llama3.2'
+            ? 'llama3.2'
+            : undefined,
     };
 
     try {
@@ -297,7 +342,7 @@ export function createApp() {
   app.post('/api/yield', aiApiLimiter, handleYield);
   app.post('/api/ai/yield', aiApiLimiter, handleYield);
 
-  // --- 6. AgriBot AI Chatbot (/api/chat & /api/ai/chat) ---
+  // --- 9. AgriBot AI Chatbot (/api/chat, /api/ai/chat) ---
   const handleChat = async (req: Request, res: Response) => {
     recordModuleUsage('chat');
     const body = req.body as Partial<ChatRequestInput>;
@@ -323,7 +368,12 @@ export function createApp() {
       const result = await runAgriBotChat({
         message,
         language,
-        modelOverride: body.modelOverride === 'qwen2.5' ? 'qwen2.5' : body.modelOverride === 'llama3.2' ? 'llama3.2' : undefined,
+        modelOverride:
+          body.modelOverride === 'qwen2.5'
+            ? 'qwen2.5'
+            : body.modelOverride === 'llama3.2'
+              ? 'llama3.2'
+              : undefined,
         history,
         farmContext: body.farmContext,
       });
@@ -337,7 +387,7 @@ export function createApp() {
   app.post('/api/chat', aiApiLimiter, handleChat);
   app.post('/api/ai/chat', aiApiLimiter, handleChat);
 
-  // --- 7. AI Agricultural Decision Engine (/api/decision & /api/ai/decision) ---
+  // --- 10. AI Decision Engine (/api/decision-engine, /api/decision, /api/ai/decision) ---
   const handleDecision = async (req: Request, res: Response) => {
     recordModuleUsage('decision');
     const body = req.body as Partial<DecisionInput>;
@@ -367,7 +417,12 @@ export function createApp() {
       recentYieldNote: sanitizeString(body.recentYieldNote, 240),
       recentActivitiesNote: sanitizeString(body.recentActivitiesNote, 300),
       farmerGoal: sanitizeString(body.farmerGoal, 240) || 'Healthy harvest and water efficiency',
-      modelOverride: body.modelOverride === 'qwen2.5' ? 'qwen2.5' : body.modelOverride === 'llama3.2' ? 'llama3.2' : undefined,
+      modelOverride:
+        body.modelOverride === 'qwen2.5'
+          ? 'qwen2.5'
+          : body.modelOverride === 'llama3.2'
+            ? 'llama3.2'
+            : undefined,
     };
 
     try {
@@ -375,14 +430,30 @@ export function createApp() {
       res.json(result);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Decision Engine failed to generate plan.';
-      recordServerError('/api/decision', 502, msg);
+      recordServerError('/api/decision-engine', 502, msg);
       res.status(502).json({ error: msg });
     }
   };
+  app.post('/api/decision-engine', aiApiLimiter, handleDecision);
   app.post('/api/decision', aiApiLimiter, handleDecision);
   app.post('/api/ai/decision', aiApiLimiter, handleDecision);
 
-  // --- 8. Authenticated Farm Management API (/api/farms) ---
+  // --- 11. Notifications Group (/api/notifications) ---
+  app.get('/api/notifications', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const list = await listCollectionForAdmin<Record<string, unknown>>(
+        'notifications',
+        req.user!.token,
+        50
+      ).catch(() => []);
+      res.json({ notifications: list });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to load notifications.';
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  // --- 12. Authenticated Farm Management API (/api/farms) ---
   app.get('/api/farms', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
     try {
       const farms = await listUserFarmsFromFirestore(req.user!.uid, req.user!.token);
@@ -459,7 +530,7 @@ export function createApp() {
     }
   });
 
-  // --- 9. Secure Admin Operations & Telemetry API (/api/admin/*) ---
+  // --- 13. Secure Admin Operations & Telemetry API (/api/admin/*) ---
   app.get('/api/admin/health', requireAuth, requireAdmin, (_req: AuthenticatedRequest, res: Response) => {
     const telemetry = getTelemetrySnapshot();
     const aiStatus = getAiHealthStatus();
@@ -504,6 +575,20 @@ export function createApp() {
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Unable to load farmer directory.';
       recordServerError('/api/admin/farmers', 502, msg);
+      res.status(502).json({ error: msg });
+    }
+  });
+
+  app.get('/api/admin/reports', requireAuth, requireAdmin, async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const summary = await getAdminStatsSummary(req.user!.token);
+      res.json({
+        generatedAt: new Date().toISOString(),
+        ...summary,
+        telemetry: getTelemetrySnapshot(),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to generate admin report.';
       res.status(502).json({ error: msg });
     }
   });
@@ -555,7 +640,6 @@ async function startServer() {
   });
 }
 
-// Only start listening when executed as the entrypoint (not when imported by tests)
 const isEntrypoint =
   process.argv[1] &&
   path.resolve(process.argv[1]).toLowerCase() === path.resolve(__filename).toLowerCase();

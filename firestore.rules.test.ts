@@ -16,16 +16,16 @@ test('firestore.rules enforces default-deny safety net and rules_version 2', () 
 
 test('every collection in firebase-blueprint.json has an explicit match block in firestore.rules', () => {
   const collections = Object.keys(blueprint.firestore);
-  assert.ok(collections.length >= 7);
+  assert.ok(collections.length >= 12);
   for (const colPath of collections) {
     const escaped = colPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     assert.match(rulesContent, new RegExp(`match\\s+${escaped}`), `Missing rule for ${colPath}`);
   }
 });
 
-test('Dirty Dozen security invariants and farmActivities ownership are guarded in firestore.rules', () => {
-  // 1 & 2: No self-assigned admin role on create or role change on update
-  assert.match(rulesContent, /isOwner\(userId\)\s*&&\s*incoming\(\)\.role\s*==\s*'farmer'/);
+test('Dirty Dozen security invariants and platform collections are guarded in firestore.rules', () => {
+  // 1 & 2: No self-assigned admin role on create (farmer or expert only) or role change by user on update
+  assert.match(rulesContent, /isOwner\(userId\)\s*&&\s*incoming\(\)\.role\s+in\s+\['farmer',\s*'expert'\]/);
   assert.match(rulesContent, /incoming\(\)\.role\s*==\s*existing\(\)\.role/);
   // 3: Admins collection creation restricted to isAdmin()
   assert.match(rulesContent, /match \/admins\/\{adminId\}[\s\S]*?allow create:[\s\S]*?&& isAdmin\(\)/);
@@ -34,9 +34,9 @@ test('Dirty Dozen security invariants and farmActivities ownership are guarded i
   // 5: Owner spoofing guard on farms
   assert.match(rulesContent, /incoming\(\)\.ownerId\s*==\s*request\.auth\.uid/);
   // 6: Shadow field guard via keys().hasOnly() and affectedKeys().hasOnly()
-  assert.ok((rulesContent.match(/\.keys\(\)\.hasOnly\(/g) || []).length >= 7);
+  assert.ok((rulesContent.match(/\.keys\(\)\.hasOnly\(/g) || []).length >= 9);
   assert.ok((rulesContent.match(/affectedKeys\(\)\.hasOnly\(/g) || []).length >= 4);
-  // 7: Orphaned analysis & farmActivity guard checks farm exists and belongs to user
+  // 7: Orphaned analysis & farming_activities guard checks farm exists and belongs to user
   assert.match(rulesContent, /exists\(\/databases\/\$\(database\)\/documents\/farms\/\$\(incoming\(\)\.farmId\)\)/);
   // 8: Server timestamp integrity
   assert.match(rulesContent, /incoming\(\)\.createdAt\s*==\s*request\.time/);
@@ -45,8 +45,10 @@ test('Dirty Dozen security invariants and farmActivities ownership are guarded i
   assert.equal(VALID_ID_REGEX.test('farm_123-abc'), true);
   assert.equal(VALID_ID_REGEX.test('../../../evil'), false);
   assert.equal(VALID_ID_REGEX.test('a'.repeat(129)), false);
-  // 10: Advisories create/delete restricted to admin
-  assert.match(rulesContent, /match \/advisories\/\{advisoryId\}[\s\S]*?allow create:[\s\S]*?&& isAdmin\(\)/);
+  // 10: Notifications & crop catalog writes restricted to admin or expert; admin_logs restricted to admin & append-only
+  assert.match(rulesContent, /match \/notifications\/\{notificationId\}[\s\S]*?allow create:[\s\S]*?&& isAdminOrExpert\(\)/);
+  assert.match(rulesContent, /match \/crops\/\{cropId\}[\s\S]*?allow create:[\s\S]*?&& isAdminOrExpert\(\)/);
+  assert.match(rulesContent, /match \/admin_logs\/\{logId\}[\s\S]*?allow create:[\s\S]*?&& isAdmin\(\)[\s\S]*?allow update: if false;\s*allow delete: if false;/);
   // 11: Verified email required and single-admin lock
   assert.match(rulesContent, /request\.auth\.token\.email_verified\s*==\s*true/);
   assert.match(rulesContent, /request\.auth\.token\.email\s*==\s*'jatinkanara2006@gmail\.com'/);

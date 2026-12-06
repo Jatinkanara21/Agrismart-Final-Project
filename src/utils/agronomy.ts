@@ -552,6 +552,7 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
   const totalQuintals = Number((perAcre * input.areaAcres).toFixed(1));
   const totalKg = Math.round(totalQuintals * 100);
   const totalTonnes = Number((totalQuintals / 10).toFixed(2));
+  const estimatedGrossInr = matched ? Math.round(totalQuintals * matched.approxInrPerQuintal) : undefined;
   const lowRange = Number((totalQuintals * 0.88).toFixed(1));
   const highRange = Number((totalQuintals * 1.12).toFixed(1));
 
@@ -570,6 +571,7 @@ export function computeDemoYieldPrediction(input: YieldInput): YieldPredictionRe
     predictedTotalQuintals: totalQuintals,
     predictedTotalKg: totalKg,
     predictedTotalTonnes: totalTonnes,
+    ...(estimatedGrossInr !== undefined ? { estimatedGrossInr } : {}),
     lowRangeQuintals: lowRange,
     highRangeQuintals: highRange,
     ...(historicalPerAcre !== undefined ? { historicalQuintalsPerAcre: historicalPerAcre } : {}),
@@ -674,6 +676,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
           : hotWeather
             ? 'Morning watering reduces evaporation loss and prevents midday root heat shock.'
             : `Matched to ${farm.soilType} soil retention and ${farm.irrigationType} setup.`,
+        evidenceTag: input.weatherSource === 'LIVE_OPEN_METEO' ? 'Live Weather Signal' : 'Verified Plot Data',
         steps: heavyRain
           ? [
               'Open perimeter bund outlets to prevent standing water for more than 12 hours.',
@@ -692,6 +695,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
           farm.nitrogen < 55
             ? `Recorded Nitrogen (${farm.nitrogen} kg/ha) is below optimal threshold for vegetative growth.`
             : `Current NPK (${farm.nitrogen}-${farm.phosphorus}-${farm.potassium}) and pH ${farm.soilPh} indicate maintenance nutrition.`,
+        evidenceTag: 'Verified Plot Data',
         steps: [
           farm.nitrogen < 55
             ? 'Apply split neem-coated Urea top-dressing after light irrigation.'
@@ -710,6 +714,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
         reasoning: hasDiseaseRisk
           ? 'Prior disease/pest observation requires close 48-hour follow-up scouting.'
           : 'Early trap monitoring catches whiteflies and fungal lesions before economic threshold.',
+        evidenceTag: 'AI / Rule Advisory',
         steps: [
           'Inspect underside of young leaves at sunrise for whiteflies, aphids, or fungal spots.',
           'Install pheromone or yellow sticky traps (10–12/acre) before chemical spraying.',
@@ -721,6 +726,7 @@ export function computeDemoDecisionPlan(input: DecisionInput): DecisionPlanRespo
         priority: 'Monitor',
         headline: 'Track local APMC mandi rates and keep storage moisture below 12%',
         reasoning: 'Comparing APMC/FPO quotes ahead of maturity improves net price realization in INR.',
+        evidenceTag: 'AI / Rule Advisory',
         steps: [
           'Compare nearest APMC mandi and FPO buyer prices 10 days before harvest.',
           'Dry harvested grain on clean tarpaulin to avoid aflatoxin or fungal spoilage.',

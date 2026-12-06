@@ -1,4 +1,4 @@
-export type UserRole = 'farmer' | 'admin';
+export type UserRole = 'farmer' | 'expert' | 'admin';
 
 export type SoilType =
   | 'Alluvial'
@@ -48,9 +48,17 @@ export type FarmerNavTab =
   | 'decision'
   | 'farms';
 
-export type AdminNavTab = 'admin-overview' | 'admin-farmers' | 'admin-advisories' | 'admin-setup';
+export type ExpertNavTab = 'expert-crops' | 'expert-advisories';
 
-export type AppNavTab = FarmerNavTab | AdminNavTab;
+export type AdminNavTab =
+  | 'admin-overview'
+  | 'admin-farmers'
+  | 'admin-crops'
+  | 'admin-advisories'
+  | 'admin-reports'
+  | 'admin-setup';
+
+export type AppNavTab = FarmerNavTab | ExpertNavTab | AdminNavTab;
 
 export interface UserProfile {
   uid: string;
@@ -77,18 +85,14 @@ export interface HarvestRecord {
   notes?: string;
 }
 
-export interface SoilTestRecord {
-  id: string;
-  testDate: string;
-  labName: string;
-  nitrogen: number;
-  phosphorus: number;
-  potassium: number;
-  soilPh: number;
-  organicCarbonPct?: number;
-}
-
-export type FarmActivityType = 'sowing' | 'irrigation' | 'fertilizer' | 'spraying' | 'harvest' | 'soil_test' | 'observation';
+export type FarmActivityType =
+  | 'sowing'
+  | 'irrigation'
+  | 'fertilizer'
+  | 'spraying'
+  | 'harvest'
+  | 'soil_test'
+  | 'observation';
 
 export interface FarmActivityRecord {
   id: string;
@@ -132,6 +136,29 @@ export interface FarmPlot {
   updatedAt: string;
 }
 
+export interface CropCatalogEntry {
+  id: string;
+  cropName: string;
+  localName: string;
+  season: CroppingSeason;
+  preferredSoils: SoilType[];
+  phMin: number;
+  phMax: number;
+  tempMinC: number;
+  tempMaxC: number;
+  rainMinMm: number;
+  rainMaxMm: number;
+  waterNeed: 'Low' | 'Moderate' | 'High';
+  durationDays: string;
+  avgYieldQuintalsPerAcre: number;
+  sowingWindow: string;
+  fertilizerGuidance: string;
+  irrigationGuidance: string;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AnalysisRecord {
   id: string;
   ownerId: string;
@@ -144,6 +171,22 @@ export interface AnalysisRecord {
   summary: string;
   severity: SeverityLevel;
   highlights?: string[];
+  createdAt: string;
+}
+
+export interface WeatherRecordEntry {
+  id: string;
+  ownerId: string;
+  locationLabel: string;
+  latitude: number;
+  longitude: number;
+  temperatureC: number;
+  humidityPct: number;
+  precipitationMm: number;
+  windSpeedKmh: number;
+  condition: string;
+  source: WeatherSourceMode;
+  fetchedAt: string;
   createdAt: string;
 }
 
@@ -169,6 +212,16 @@ export interface RegionalAdvisory {
   active: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface AdminLogEntry {
+  id: string;
+  actorId: string;
+  actorEmail: string;
+  action: string;
+  target: string;
+  details: string;
+  createdAt: string;
 }
 
 export interface CropInput {
@@ -274,6 +327,7 @@ export interface YieldPredictionResponse {
   predictedTotalQuintals: number;
   predictedTotalKg: number;
   predictedTotalTonnes: number;
+  estimatedGrossInr?: number;
   lowRangeQuintals: number;
   highRangeQuintals: number;
   historicalQuintalsPerAcre?: number;
@@ -378,6 +432,7 @@ export interface DecisionActionBlock {
   priority: 'Immediate' | 'This Week' | 'Monitor';
   headline: string;
   reasoning: string;
+  evidenceTag: 'Verified Plot Data' | 'Live Weather Signal' | 'AI / Rule Advisory';
   steps: string[];
 }
 

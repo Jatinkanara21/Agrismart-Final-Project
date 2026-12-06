@@ -110,6 +110,7 @@ test('computeDemoYieldPrediction scales total quintals/kg linearly and separates
   });
   assert.equal(twoAcres.source, 'RULE_BASELINE');
   assert.equal(twoAcres.predictedTotalKg, Math.round(twoAcres.predictedTotalQuintals * 100));
+  assert.ok(typeof twoAcres.estimatedGrossInr === 'number' && twoAcres.estimatedGrossInr > 0);
   assert.equal(fourAcres.historicalQuintalsPerAcre, 17.5);
   assert.equal(fourAcres.historicalTotalQuintals, 70.0);
   assert.ok(fourAcres.riskIndicators.length >= 1);
@@ -194,6 +195,7 @@ test('computeDemoDecisionPlan & AgriBot support English, Hindi, and Gujarati wit
   assert.equal(plan.source, 'RULE_BASELINE');
   assert.equal(plan.actionBlocks.length, 4);
   assert.ok(plan.actionBlocks[0].reasoning.length > 5);
+  assert.ok(plan.actionBlocks.every((b) => Boolean(b.evidenceTag)));
   assert.equal(plan.sevenDaySchedule.length, 7);
 
   const chatEn = computeDemoAgriBotReply({

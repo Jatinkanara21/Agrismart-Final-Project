@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { BarChart3, Check, Info, TrendingUp } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { useAgri } from '../../context/AgriContext';
 import { apiClient } from '../../lib/apiClient';
 import { acresToHectares } from '../../data/indianLocations';
@@ -162,13 +163,30 @@ export function YieldPredictionModule() {
   const acresNum = Number(areaAcres);
   const hectares = Number.isFinite(acresNum) && acresNum > 0 ? acresToHectares(acresNum) : 0;
 
+  const yieldChartData = result
+    ? [
+        ...(result.historicalQuintalsPerAcre
+          ? [{ label: 'Past Actual', qtlPerAcre: result.historicalQuintalsPerAcre }]
+          : []),
+        {
+          label: 'Conservative Est.',
+          qtlPerAcre: Number((result.lowRangeQuintals / Math.max(0.1, result.areaAcres)).toFixed(1)),
+        },
+        { label: 'Expected Est.', qtlPerAcre: result.predictedQuintalsPerAcre },
+        {
+          label: 'Best Case Est.',
+          qtlPerAcre: Number((result.highRangeQuintals / Math.max(0.1, result.areaAcres)).toFixed(1)),
+        },
+      ]
+    : [];
+
   return (
     <div className="space-y-6">
       <div>
         <h2 className="font-display text-2xl font-bold text-[#17211A]">Crop Yield Prediction</h2>
         <p className="text-sm text-[#526157] mt-1">
-          Forecast future harvest in quintals/acre and kilograms, clearly separated from your actual
-          historical production records.
+          Estimate future production in quintals/acre, kilograms, and approximate INR value,
+          clearly separated from your actual historical harvests.
         </p>
       </div>
 
@@ -176,7 +194,7 @@ export function YieldPredictionModule() {
         <form
           onSubmit={handleSubmit}
           noValidate
-          className="lg:col-span-5 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4"
+          className="lg:col-span-5 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs"
         >
           <div>
             <label htmlFor="yield-crop" className="block text-xs font-semibold text-[#17211A] mb-1">
@@ -186,7 +204,7 @@ export function YieldPredictionModule() {
               id="yield-crop"
               value={cropName}
               onChange={(e) => setCropName(e.target.value)}
-              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534]"
+              className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm focus:outline-none focus:border-[#166534]"
             >
               {CROP_OPTIONS.map((c) => (
                 <option key={c} value={c}>
@@ -220,7 +238,7 @@ export function YieldPredictionModule() {
                 id="yield-season"
                 value={season}
                 onChange={(e) => setSeason(e.target.value as CroppingSeason)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534]"
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm focus:outline-none focus:border-[#166534]"
               >
                 <option value="Kharif">Kharif</option>
                 <option value="Rabi">Rabi</option>
@@ -238,7 +256,7 @@ export function YieldPredictionModule() {
                 id="yield-soil"
                 value={soilType}
                 onChange={(e) => setSoilType(e.target.value as SoilType)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534]"
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm focus:outline-none focus:border-[#166534]"
               >
                 {SOIL_TYPES.map((s) => (
                   <option key={s} value={s}>
@@ -255,7 +273,7 @@ export function YieldPredictionModule() {
                 id="yield-irrigation"
                 value={irrigationType}
                 onChange={(e) => setIrrigationType(e.target.value as IrrigationType)}
-                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534]"
+                className="w-full min-h-[44px] px-3 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm focus:outline-none focus:border-[#166534]"
               >
                 {IRRIGATION_TYPES.map((s) => (
                   <option key={s} value={s}>
@@ -277,7 +295,7 @@ export function YieldPredictionModule() {
                 onChange={(e) =>
                   setFertilizerLevel(e.target.value as 'Low' | 'Balanced' | 'Intensive')
                 }
-                className="w-full min-h-[44px] px-2.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-xs focus:outline-none focus:border-[#166534]"
+                className="w-full min-h-[44px] px-2.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs focus:outline-none focus:border-[#166534]"
               >
                 <option value="Low">Low / Organic</option>
                 <option value="Balanced">Balanced NPK</option>
@@ -342,8 +360,7 @@ export function YieldPredictionModule() {
             </div>
           </div>
 
-          {/* Previous Harvest Record */}
-          <div className="rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] p-3.5 space-y-2.5">
+          <div className="rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] p-3.5 space-y-2.5">
             <p className="text-xs font-bold text-[#14532D]">
               Previous Actual Harvest Record (Optional)
             </p>
@@ -388,20 +405,19 @@ export function YieldPredictionModule() {
           </button>
         </form>
 
-        {/* Prediction Output */}
         <div className="lg:col-span-7 space-y-4">
           {apiError && <ErrorAlert message={apiError} />}
           {loading && <SkeletonRows count={3} />}
 
           {!loading && !result && (
-            <div className="bg-white border border-[#D7E2D2] rounded-3xl p-8 text-center space-y-2.5">
+            <div className="bg-white border border-[#D7E2D2] rounded-3xl p-8 text-center space-y-2.5 shadow-xs">
               <TrendingUp className="w-8 h-8 text-[#166534] mx-auto" aria-hidden="true" />
               <h3 className="font-display text-lg font-bold text-[#17211A]">
                 Estimate future harvest output
               </h3>
               <p className="text-sm text-[#526157] max-w-md mx-auto leading-relaxed">
                 Enter your crop, acreage, and optional past harvest records to compare actual
-                history with estimated future production in quintals and kilograms.
+                history with estimated future production in quintals, kg, and INR.
               </p>
             </div>
           )}
@@ -414,7 +430,7 @@ export function YieldPredictionModule() {
                 notice={result.notice}
               />
 
-              <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-5">
+              <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-5 shadow-xs">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div>
                     <p className="text-xs text-[#526157]">
@@ -434,6 +450,11 @@ export function YieldPredictionModule() {
                     <h3 className="font-display text-2xl font-bold text-[#17211A] mt-0.5 font-mono tabular-nums">
                       {result.predictedTotalQuintals} Quintals ({result.predictedTotalKg.toLocaleString('en-IN')} kg)
                     </h3>
+                    {result.estimatedGrossInr && (
+                      <p className="text-xs font-semibold text-[#14532D] mt-0.5 font-mono">
+                        Approx. Gross Value Estimate: ~₹{result.estimatedGrossInr.toLocaleString('en-IN')} (indicative mandi baseline, not guaranteed)
+                      </p>
+                    )}
                   </div>
                   {savedFlag && (
                     <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#166534]">
@@ -443,7 +464,6 @@ export function YieldPredictionModule() {
                   )}
                 </div>
 
-                {/* Key Numeric Strip */}
                 <div className="grid grid-cols-3 gap-4 py-3.5 border-y border-[#E9EFE6]">
                   <div>
                     <p className="text-xs text-[#526157]">Estimated / Acre</p>
@@ -471,72 +491,28 @@ export function YieldPredictionModule() {
                   </div>
                 </div>
 
-                {/* Historical Actual vs Estimated Future Visual Comparison */}
-                <div className="rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] p-4 space-y-2.5">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold text-[#17211A]">
-                      Actual Historical vs Estimated Future Production
-                    </span>
-                    <span className="text-[#526157]">qtl/acre</span>
+                {/* Recharts Yield Comparison Chart */}
+                <div className="rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] p-4 space-y-2">
+                  <p className="text-xs font-bold text-[#17211A]">
+                    Yield Comparison (Quintals / Acre)
+                  </p>
+                  <div className="h-44 w-full">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart data={yieldChartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#E9EFE6" />
+                        <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#526157' }} />
+                        <YAxis tick={{ fontSize: 11, fill: '#526157' }} />
+                        <Tooltip
+                          contentStyle={{
+                            borderRadius: 12,
+                            border: '1px solid #D7E2D2',
+                            fontSize: 12,
+                          }}
+                        />
+                        <Bar dataKey="qtlPerAcre" name="qtl/acre" fill="#166534" radius={[6, 6, 0, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
                   </div>
-                  {result.historicalQuintalsPerAcre ? (
-                    <div className="space-y-2 text-xs">
-                      <div className="space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-[#526157]">Actual Recorded Past Harvest</span>
-                          <span className="font-mono font-semibold text-[#17211A]">
-                            {result.historicalQuintalsPerAcre} qtl/acre ({result.historicalTotalQuintals} qtl total)
-                          </span>
-                        </div>
-                        <div className="h-2.5 rounded-full bg-white border border-[#D7E2D2] overflow-hidden">
-                          <div
-                            className="h-full bg-[#6B4E37] rounded-full"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.round(
-                                  (result.historicalQuintalsPerAcre /
-                                    Math.max(result.historicalQuintalsPerAcre, result.predictedQuintalsPerAcre)) *
-                                    100
-                                )
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex justify-between">
-                          <span className="text-[#14532D] font-semibold">Estimated Future Forecast</span>
-                          <span className="font-mono font-semibold text-[#166534]">
-                            {result.predictedQuintalsPerAcre} qtl/acre ({result.predictedTotalQuintals} qtl total)
-                          </span>
-                        </div>
-                        <div className="h-2.5 rounded-full bg-white border border-[#D7E2D2] overflow-hidden">
-                          <div
-                            className="h-full bg-[#166534] rounded-full"
-                            style={{
-                              width: `${Math.min(
-                                100,
-                                Math.round(
-                                  (result.predictedQuintalsPerAcre /
-                                    Math.max(result.historicalQuintalsPerAcre, result.predictedQuintalsPerAcre)) *
-                                    100
-                                )
-                              )}%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  ) : (
-                    <p className="text-xs text-[#526157]">
-                      No past harvest record entered. Estimated range for this season:{' '}
-                      <strong className="font-mono text-[#17211A]">
-                        {result.lowRangeQuintals}–{result.highRangeQuintals} qtl
-                      </strong>{' '}
-                      (add previous harvest data on the left to compare against past seasons).
-                    </p>
-                  )}
                 </div>
 
                 <p className="text-sm text-[#17211A] leading-relaxed">{result.summary}</p>
@@ -568,7 +544,7 @@ export function YieldPredictionModule() {
                 </div>
 
                 <div className="pt-2 border-t border-[#E9EFE6] space-y-1.5">
-                  <h4 className="text-xs font-bold text-[#14532D]">Suggestions for Improvement</h4>
+                  <h4 className="text-xs font-bold text-[#14532D]">Suggestions for Productivity</h4>
                   <ul className="space-y-1 text-xs text-[#17211A] leading-relaxed list-disc pl-4">
                     {result.improvementActions.map((a, i) => (
                       <li key={i}>{a}</li>

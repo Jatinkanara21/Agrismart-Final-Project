@@ -15,6 +15,16 @@ import {
   Trash2,
   Wind,
 } from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useAgri } from '../context/AgriContext';
 import { acresToHectares } from '../data/indianLocations';
 import { EmptyState, ErrorAlert, SkeletonRows } from './SourceNotice';
@@ -69,13 +79,13 @@ export function FarmerOverview() {
     {
       tab: 'disease',
       title: t.nav.disease,
-      desc: 'Upload or capture a leaf photo for Llama 3.2 Vision disease inspection.',
+      desc: 'Upload or capture a leaf photo for AI vision disease inspection.',
       icon: Leaf,
     },
     {
       tab: 'yield',
       title: t.nav.yield,
-      desc: 'Compare past harvests and forecast quintals/acre and total kg/tonnes.',
+      desc: 'Compare past harvests and forecast quintals/acre, kg, and INR value.',
       icon: BarChart3,
     },
     {
@@ -98,12 +108,18 @@ export function FarmerOverview() {
     },
   ];
 
-  const maxDailyRain = weather ? Math.max(10, ...weather.daily.map((d) => d.precipitationMm)) : 10;
+  const chartData = weather
+    ? weather.daily.map((d) => ({
+        day: d.dayLabel,
+        rainMm: d.precipitationMm,
+        maxTempC: d.tempMaxC,
+      }))
+    : [];
 
   return (
     <div className="space-y-6">
       {/* Greeting & Active Farm Summary Hero */}
-      <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-7 space-y-5">
+      <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-7 space-y-5 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
           <div className="space-y-1">
             <p className="text-xs font-medium text-[#526157]">
@@ -126,7 +142,7 @@ export function FarmerOverview() {
             <button
               type="button"
               onClick={() => setActiveTab('farms')}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-[#17211A] text-sm font-semibold hover:border-[#166534] transition-colors inline-flex items-center gap-2 whitespace-nowrap"
+              className="min-h-[44px] px-4 py-2.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-[#17211A] text-sm font-semibold hover:border-[#166534] transition-colors inline-flex items-center gap-2 whitespace-nowrap"
             >
               <Tractor className="w-4 h-4" aria-hidden="true" />
               {t.manageFarmsCta} ({farms.length})
@@ -184,14 +200,14 @@ export function FarmerOverview() {
         </div>
       </section>
 
-      {/* Summary Counts Row: Active Crop Plans, Disease History, Yield Summaries, Activities */}
+      {/* Summary Counts Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
         <button
           type="button"
           onClick={() => setActiveTab('crop')}
-          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors"
+          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors shadow-xs"
         >
-          <p className="text-xs text-[#526157]">Crop Plans</p>
+          <p className="text-xs text-[#526157]">Crop Recommendations</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-[#14532D] mt-1">
             {cropPlans.length}
           </p>
@@ -203,9 +219,9 @@ export function FarmerOverview() {
         <button
           type="button"
           onClick={() => setActiveTab('disease')}
-          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors"
+          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors shadow-xs"
         >
-          <p className="text-xs text-[#526157]">Disease Scan History</p>
+          <p className="text-xs text-[#526157]">Disease Alerts &amp; Scans</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-[#17211A] mt-1">
             {diseaseScans.length}
           </p>
@@ -217,9 +233,9 @@ export function FarmerOverview() {
         <button
           type="button"
           onClick={() => setActiveTab('yield')}
-          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors"
+          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors shadow-xs"
         >
-          <p className="text-xs text-[#526157]">Yield Summaries</p>
+          <p className="text-xs text-[#526157]">Yield Predictions</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-[#166534] mt-1">
             {yieldForecasts.length}
           </p>
@@ -231,9 +247,9 @@ export function FarmerOverview() {
         <button
           type="button"
           onClick={() => setActiveTab('farms')}
-          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors"
+          className="bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-4 text-left transition-colors shadow-xs"
         >
-          <p className="text-xs text-[#526157]">Logged Field Activities</p>
+          <p className="text-xs text-[#526157]">Recent Activities</p>
           <p className="font-mono tabular-nums text-2xl font-bold text-[#17211A] mt-1">
             {farmActivities.length}
           </p>
@@ -243,9 +259,9 @@ export function FarmerOverview() {
         </button>
       </div>
 
-      {/* Live Weather + 7-Day Rainfall Chart & Regional Advisories */}
+      {/* Live Weather Chart & Notifications */}
       <div className="grid lg:grid-cols-12 gap-5 items-stretch">
-        <section className="lg:col-span-7 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+        <section className="lg:col-span-7 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
           <div className="flex items-center justify-between gap-3">
             <div>
               <h3 className="font-display text-lg font-bold text-[#17211A]">
@@ -270,10 +286,7 @@ export function FarmerOverview() {
           {weatherLoading && !weather ? (
             <SkeletonRows count={2} />
           ) : weatherError && !weather ? (
-            <ErrorAlert
-              message={weatherError}
-              onRetry={() => void refreshWeather()}
-            />
+            <ErrorAlert message={weatherError} onRetry={() => void refreshWeather()} />
           ) : weather ? (
             <div className="space-y-4">
               <div className="grid grid-cols-3 gap-3 py-3 border-y border-[#D7E2D2]">
@@ -306,38 +319,39 @@ export function FarmerOverview() {
                 </div>
               </div>
 
-              {/* 7-Day Rainfall & Temp Bar Chart */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between text-xs text-[#526157]">
-                  <span className="font-semibold text-[#17211A]">7-Day Rainfall &amp; Temperature</span>
-                  <span>mm / °C</span>
-                </div>
-                <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2 px-2 rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2]">
-                  {weather.daily.map((day) => {
-                    const barHeightPct = Math.max(8, Math.round((day.precipitationMm / maxDailyRain) * 100));
-                    return (
-                      <div key={day.date} className="flex flex-col items-center justify-end h-full pb-1.5 gap-1">
-                        <span className="font-mono tabular-nums text-[10px] text-[#526157]">
-                          {day.precipitationMm > 0 ? `${day.precipitationMm}m` : `${day.tempMaxC}°`}
-                        </span>
-                        <div className="w-full max-w-[22px] h-14 flex items-end justify-center">
-                          <div
-                            className={`w-full rounded-t-md transition-all ${
-                              day.precipitationMm >= 20
-                                ? 'bg-[#14532D]'
-                                : day.precipitationMm > 0
-                                  ? 'bg-[#166534]'
-                                  : 'bg-[#BBF7D0]'
-                            }`}
-                            style={{ height: `${barHeightPct}%` }}
-                            title={`${day.dayLabel}: ${day.precipitationMm} mm, ${day.tempMaxC}°/${day.tempMinC}°C`}
-                          />
-                        </div>
-                        <span className="text-[10px] font-semibold text-[#17211A]">{day.dayLabel}</span>
-                      </div>
-                    );
-                  })}
-                </div>
+              {/* Recharts 7-Day Rainfall & Temperature Chart */}
+              <div className="h-48 w-full pt-1">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart data={chartData} margin={{ top: 8, right: 8, left: -18, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#E9EFE6" />
+                    <XAxis dataKey="day" tick={{ fontSize: 11, fill: '#526157' }} />
+                    <YAxis yAxisId="left" tick={{ fontSize: 11, fill: '#526157' }} />
+                    <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 11, fill: '#526157' }} />
+                    <Tooltip
+                      contentStyle={{
+                        borderRadius: 12,
+                        border: '1px solid #D7E2D2',
+                        fontSize: 12,
+                      }}
+                    />
+                    <Bar
+                      yAxisId="left"
+                      dataKey="rainMm"
+                      name="Rainfall (mm)"
+                      fill="#22C55E"
+                      radius={[6, 6, 0, 0]}
+                    />
+                    <Line
+                      yAxisId="right"
+                      type="monotone"
+                      dataKey="maxTempC"
+                      name="Max Temp (°C)"
+                      stroke="#166534"
+                      strokeWidth={2}
+                      dot={{ r: 3, fill: '#166534' }}
+                    />
+                  </ComposedChart>
+                </ResponsiveContainer>
               </div>
 
               <div className="space-y-2">
@@ -374,22 +388,23 @@ export function FarmerOverview() {
           )}
         </section>
 
-        {/* Agricultural Advisories + Recent Activities */}
-        <section className="lg:col-span-5 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+        {/* Farming Notifications + Recent Activities */}
+        <section className="lg:col-span-5 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5 shadow-xs">
           <div className="space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div>
                 <h3 className="font-display text-lg font-bold text-[#17211A]">
-                  {t.sections.regionalAdvisories}
+                  Farming Notifications
                 </h3>
-                <p className="text-xs text-[#526157]">Published by agricultural officers</p>
+                <p className="text-xs text-[#526157]">Published by agricultural experts &amp; admins</p>
               </div>
               <Megaphone className="w-5 h-5 text-[#6B4E37]" aria-hidden="true" />
             </div>
 
             {advisories.filter((a) => a.active).length === 0 ? (
-              <div className="rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] p-4 text-xs text-[#526157]">
-                No regional advisories active right now. Admin officers can broadcast weather or pest alerts anytime.
+              <div className="rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] p-4 text-xs text-[#526157]">
+                No active regional notifications right now. Weather alerts and expert advisories
+                will appear here automatically.
               </div>
             ) : (
               <div className="space-y-3 divide-y divide-[#E9EFE6]">
@@ -433,7 +448,7 @@ export function FarmerOverview() {
             ) : (
               <div className="space-y-2">
                 {farmActivities.slice(0, 3).map((act) => (
-                  <div key={act.id} className="rounded-xl bg-[#F5F8F3] border border-[#D7E2D2] px-3 py-2 text-xs">
+                  <div key={act.id} className="rounded-xl bg-[#F8FAF7] border border-[#D7E2D2] px-3 py-2 text-xs">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-semibold capitalize text-[#14532D]">
                         {act.activityType.replace('_', ' ')} · {act.farmName}
@@ -449,9 +464,9 @@ export function FarmerOverview() {
         </section>
       </div>
 
-      {/* AI Recommendations Highlight */}
+      {/* Latest AI Recommendations */}
       {aiRecommendations.length > 0 && (
-        <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3">
+        <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
             <h3 className="font-display text-lg font-bold text-[#17211A]">Latest AI Recommendations</h3>
             <button
@@ -464,7 +479,7 @@ export function FarmerOverview() {
           </div>
           <div className="grid sm:grid-cols-2 gap-3">
             {aiRecommendations.slice(0, 2).map((rec) => (
-              <div key={rec.id} className="rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] p-4 space-y-1.5">
+              <div key={rec.id} className="rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] p-4 space-y-1.5">
                 <div className="flex items-center justify-between text-xs text-[#526157]">
                   <span className="font-semibold uppercase text-[#166534]">{rec.moduleType}</span>
                   <span>{rec.farmName}</span>
@@ -477,11 +492,11 @@ export function FarmerOverview() {
         </section>
       )}
 
-      {/* Field Modules Grid */}
+      {/* Quick Access Modules */}
       <section className="space-y-3">
         <div className="flex items-baseline justify-between">
           <h3 className="font-display text-lg font-bold text-[#17211A]">{t.sections.fieldModules}</h3>
-          <span className="text-xs text-[#526157]">Tap any tool to start</span>
+          <span className="text-xs text-[#526157]">Quick access to every tool</span>
         </div>
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {MODULE_LAUNCHERS.map((mod) => {
@@ -491,7 +506,7 @@ export function FarmerOverview() {
                 key={mod.tab}
                 type="button"
                 onClick={() => setActiveTab(mod.tab)}
-                className="group bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-5 text-left transition-colors flex flex-col justify-between gap-3 min-h-[124px]"
+                className="group bg-white border border-[#D7E2D2] hover:border-[#166534] rounded-2xl p-5 text-left transition-colors flex flex-col justify-between gap-3 min-h-[124px] shadow-xs"
               >
                 <div className="flex items-center justify-between">
                   <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#166534] flex items-center justify-center">
@@ -512,8 +527,8 @@ export function FarmerOverview() {
         </div>
       </section>
 
-      {/* Persisted Analysis History */}
-      <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+      {/* Saved Analysis & Scan History */}
+      <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-lg font-bold text-[#17211A]">
@@ -582,7 +597,7 @@ export function FarmerOverview() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => void deleteAnalysis(item.id)}
+                  onClick={() => void deleteAnalysis(item.id, item.moduleType)}
                   aria-label={`Delete analysis ${item.title}`}
                   className="min-h-[40px] min-w-[40px] px-2.5 rounded-xl border border-[#D7E2D2] text-[#526157] hover:text-[#DC2626] hover:border-red-200 hover:bg-red-50 transition-colors self-start shrink-0 inline-flex items-center justify-center"
                 >

@@ -7,6 +7,7 @@ import {
   CloudLightning,
   CloudRain,
   CloudSun,
+  Compass,
   Droplets,
   MapPin,
   RefreshCw,
@@ -15,6 +16,16 @@ import {
   Thermometer,
   Wind,
 } from 'lucide-react';
+import {
+  Bar,
+  CartesianGrid,
+  ComposedChart,
+  Line,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { useAgri } from '../../context/AgriContext';
 import { apiClient } from '../../lib/apiClient';
 import { ErrorAlert, SkeletonRows, SourceBanner } from '../SourceNotice';
@@ -56,6 +67,7 @@ export function WeatherForecastModule() {
 
   const [query, setQuery] = useState('');
   const [searching, setSearching] = useState(false);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [suggestions, setSuggestions] = useState<GeocodeResult[]>([]);
 
@@ -98,21 +110,59 @@ export function WeatherForecastModule() {
     );
   };
 
-  const maxDailyRain = weather ? Math.max(10, ...weather.daily.map((d) => d.precipitationMm)) : 10;
+  const useDeviceGpsLocation = () => {
+    setSearchError(null);
+    if (!navigator.geolocation) {
+      setSearchError('Device GPS location is not supported in this browser.');
+      return;
+    }
+    setLocatingGps(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLocatingGps(false);
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
+        void refreshWeather(lat, lon, `My Device Location (${lat}°, ${lon}°)`);
+      },
+      (err) => {
+        setLocatingGps(false);
+        setSearchError(`Unable to access device location (${err.message}).`);
+      },
+      { timeout: 10000 }
+    );
+  };
+
+  const chartData = weather
+    ? weather.daily.map((day) => ({
+        day: day.dayLabel,
+        rainMm: day.precipitationMm,
+        tempMax: day.tempMaxC,
+        tempMin: day.tempMinC,
+      }))
+    : [];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div>
           <h2 className="font-display text-2xl font-bold text-[#17211A]">
-            Live Weather &amp; Agricultural Alerts
+            Weather Forecast &amp; Agricultural Alerts
           </h2>
           <p className="text-sm text-[#526157] mt-1">
-            Real-time Open-Meteo 7-day forecast with irrigation, heavy rainfall, heat, and
-            spraying-condition alerts.
+            Live Open-Meteo current, daily, and 7-day forecast with irrigation and heavy rainfall
+            alerts.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={useDeviceGpsLocation}
+            disabled={locatingGps}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-white text-xs font-semibold text-[#17211A] hover:border-[#166534] inline-flex items-center gap-1.5 whitespace-nowrap"
+          >
+            <Compass className="w-3.5 h-3.5 text-[#166534]" aria-hidden="true" />
+            {locatingGps ? 'Locating...' : 'Use Device GPS'}
+          </button>
           {activeFarm && (
             <button
               type="button"
@@ -140,7 +190,7 @@ export function WeatherForecastModule() {
       {/* Location Search Bar + Presets */}
       <form
         onSubmit={handleSearch}
-        className="bg-white border border-[#D7E2D2] rounded-2xl p-4 space-y-3"
+        className="bg-white border border-[#D7E2D2] rounded-2xl p-4 space-y-3 shadow-xs"
       >
         <div className="flex flex-col sm:flex-row gap-2.5">
           <div className="relative flex-1">
@@ -157,7 +207,7 @@ export function WeatherForecastModule() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search any town or district (e.g. Nashik, Ludhiana, Rajkot, Thanjavur)"
-              className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] text-sm focus:outline-none focus:border-[#166534] focus:bg-white"
+              className="w-full min-h-[44px] pl-10 pr-3 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-sm focus:outline-none focus:border-[#166534] focus:bg-white"
             />
           </div>
           <button
@@ -176,7 +226,7 @@ export function WeatherForecastModule() {
               key={loc.name}
               type="button"
               onClick={() => void selectLocation(loc)}
-              className="px-2.5 py-1 rounded-lg border border-[#D7E2D2] bg-[#F5F8F3] hover:border-[#166534] text-[#17211A] font-medium"
+              className="px-2.5 py-1 rounded-lg border border-[#D7E2D2] bg-[#F8FAF7] hover:border-[#166534] text-[#17211A] font-medium"
             >
               {loc.name}
             </button>
@@ -192,7 +242,7 @@ export function WeatherForecastModule() {
                 key={`${loc.label}-${loc.latitude}`}
                 type="button"
                 onClick={() => void selectLocation(loc)}
-                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-[#F5F8F3] hover:border-[#166534] hover:bg-[#DCFCE7]/50 text-left transition-colors"
+                className="min-h-[44px] px-3.5 py-2 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] hover:border-[#166534] hover:bg-[#DCFCE7]/50 text-left transition-colors"
               >
                 <p className="text-sm font-semibold text-[#17211A] truncate">{loc.name}</p>
                 <p className="text-xs text-[#526157] truncate">
@@ -206,7 +256,7 @@ export function WeatherForecastModule() {
 
       {weatherError && (
         <ErrorAlert
-          message={`Live weather unavailable: ${weatherError} AgriSmart does not display fabricated live weather data.`}
+          message={`Live weather unavailable: ${weatherError} AgriSmart never fabricates live weather data.`}
           onRetry={() =>
             void refreshWeather(weather?.latitude, weather?.longitude, weather?.locationLabel)
           }
@@ -223,7 +273,6 @@ export function WeatherForecastModule() {
             notice={weather.notice}
           />
 
-          {/* Spraying Condition Banner */}
           <div
             className={`rounded-2xl border px-4 py-3 text-sm flex items-start gap-2.5 ${
               weather.sprayWindowSuitable
@@ -244,9 +293,8 @@ export function WeatherForecastModule() {
             </div>
           </div>
 
-          {/* Current Weather Hero + Agronomic Alerts */}
           <div className="grid lg:grid-cols-12 gap-5 items-stretch">
-            <section className="lg:col-span-6 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5">
+            <section className="lg:col-span-6 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 flex flex-col justify-between space-y-5 shadow-xs">
               <div className="flex items-start justify-between gap-4">
                 <div>
                   <p className="text-xs font-medium text-[#526157]">
@@ -270,7 +318,7 @@ export function WeatherForecastModule() {
                     Observed: {weather.current.observedAt} ({weather.timezone})
                   </p>
                 </div>
-                <div className="w-14 h-14 rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2] flex items-center justify-center shrink-0">
+                <div className="w-14 h-14 rounded-2xl bg-[#F8FAF7] border border-[#D7E2D2] flex items-center justify-center shrink-0">
                   <WeatherIcon type={weather.current.conditionIcon} className="w-7 h-7" />
                 </div>
               </div>
@@ -317,11 +365,10 @@ export function WeatherForecastModule() {
               </div>
             </section>
 
-            {/* Derived Field Alerts */}
-            <section className="lg:col-span-6 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3">
+            <section className="lg:col-span-6 bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-3 shadow-xs">
               <div>
                 <h3 className="font-display text-lg font-bold text-[#17211A]">
-                  Agricultural Weather Alerts
+                  Farming Weather Alerts
                 </h3>
                 <p className="text-xs text-[#526157]">
                   Derived from temperature, rainfall, wind speed, and humidity thresholds
@@ -355,40 +402,64 @@ export function WeatherForecastModule() {
             </section>
           </div>
 
-          {/* 7-Day Rainfall Chart + Forecast Cards */}
-          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4">
+          {/* Recharts 7-Day Weather Chart + Forecast Cards */}
+          <section className="bg-white border border-[#D7E2D2] rounded-3xl p-5 sm:p-6 space-y-4 shadow-xs">
             <div className="flex items-baseline justify-between">
               <h3 className="font-display text-lg font-bold text-[#17211A]">
-                7-Day Forecast &amp; Rainfall Chart
+                Weekly Forecast &amp; Rainfall Chart
               </h3>
               <span className="text-xs text-[#526157]">High / Low °C · Rainfall mm · Probability %</span>
             </div>
 
-            <div className="grid grid-cols-7 gap-2 items-end h-28 pt-2 px-3 rounded-2xl bg-[#F5F8F3] border border-[#D7E2D2]">
-              {weather.daily.map((day) => {
-                const barPct = Math.max(8, Math.round((day.precipitationMm / maxDailyRain) * 100));
-                return (
-                  <div key={`chart-${day.date}`} className="flex flex-col items-center justify-end h-full pb-1.5 gap-1">
-                    <span className="font-mono text-[10px] text-[#526157]">
-                      {day.precipitationMm} mm
-                    </span>
-                    <div className="w-full max-w-[28px] h-14 flex items-end justify-center">
-                      <div
-                        className="w-full rounded-t-md bg-[#166534]"
-                        style={{ height: `${barPct}%` }}
-                      />
-                    </div>
-                    <span className="text-[11px] font-semibold text-[#17211A]">{day.dayLabel}</span>
-                  </div>
-                );
-              })}
+            <div className="h-56 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={chartData} margin={{ top: 10, right: 12, left: -14, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E9EFE6" />
+                  <XAxis dataKey="day" tick={{ fontSize: 12, fill: '#526157' }} />
+                  <YAxis yAxisId="rain" tick={{ fontSize: 11, fill: '#526157' }} />
+                  <YAxis yAxisId="temp" orientation="right" tick={{ fontSize: 11, fill: '#526157' }} />
+                  <Tooltip
+                    contentStyle={{
+                      borderRadius: 12,
+                      border: '1px solid #D7E2D2',
+                      fontSize: 12,
+                    }}
+                  />
+                  <Bar
+                    yAxisId="rain"
+                    dataKey="rainMm"
+                    name="Rainfall (mm)"
+                    fill="#22C55E"
+                    radius={[6, 6, 0, 0]}
+                  />
+                  <Line
+                    yAxisId="temp"
+                    type="monotone"
+                    dataKey="tempMax"
+                    name="Max Temp (°C)"
+                    stroke="#166534"
+                    strokeWidth={2}
+                    dot={{ r: 3 }}
+                  />
+                  <Line
+                    yAxisId="temp"
+                    type="monotone"
+                    dataKey="tempMin"
+                    name="Min Temp (°C)"
+                    stroke="#6B4E37"
+                    strokeWidth={2}
+                    strokeDasharray="4 4"
+                    dot={{ r: 2 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
               {weather.daily.map((day) => (
                 <div
                   key={day.date}
-                  className="rounded-2xl border border-[#D7E2D2] bg-[#F5F8F3] p-3.5 flex sm:flex-col items-center sm:items-stretch justify-between gap-2"
+                  className="rounded-2xl border border-[#D7E2D2] bg-[#F8FAF7] p-3.5 flex sm:flex-col items-center sm:items-stretch justify-between gap-2"
                 >
                   <div className="flex items-center sm:justify-between gap-2.5">
                     <div>

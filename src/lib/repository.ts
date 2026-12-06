@@ -4,7 +4,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  orderBy,
   query,
   serverTimestamp,
   setDoc,
@@ -18,18 +17,20 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { createInitialDemoState, type DemoDatabaseState } from './demoSeed';
 import type {
+  AdminLogEntry,
   AnalysisRecord,
   ChatMessage,
+  CropCatalogEntry,
   FarmActivityRecord,
   FarmPlot,
+  ModuleType,
   RegionalAdvisory,
   UserProfile,
+  UserRole,
+  WeatherRecordEntry,
 } from '../types/agrismart';
 import { clampNumber, generateSafeId, sanitizeString } from '../utils/agronomy';
-
-const LOCAL_STORAGE_KEY = 'agrismart_demo_db_v1';
 
 function timestampToIso(val: unknown): string {
   if (val instanceof Timestamp) {
@@ -39,13 +40,27 @@ function timestampToIso(val: unknown): string {
   return new Date().toISOString();
 }
 
+function getCollectionForModule(moduleType: ModuleType): string {
+  switch (moduleType) {
+    case 'crop':
+      return 'crop_recommendations';
+    case 'disease':
+      return 'disease_detections';
+    case 'yield':
+      return 'yield_predictions';
+    case 'decision':
+    default:
+      return 'analyses';
+  }
+}
+
 export interface DataRepository {
-  mode: 'firebase' | 'demo';
   getOrCreateUserProfile(
     uid: string,
-    defaults: { displayName: string; email: string }
+    defaults: { displayName: string; email: string; role?: 'farmer' | 'expert'; state?: string; district?: string }
   ): Promise<UserProfile>;
   updateUserProfile(uid: string, updates: Partial<UserProfile>): Promise<UserProfile>;
+  updateUserRoleByAdmin(uid: string, role: 'farmer' | 'expert'): Promise<void>;
   listAllUsers(): Promise<UserProfile[]>;
   listFarms(ownerId: string, isAdmin?: boolean): Promise<FarmPlot[]>;
   createFarm(
@@ -55,10 +70,13 @@ export interface DataRepository {
   updateFarm(farmId: string, updates: Partial<FarmPlot>): Promise<void>;
   deleteFarm(farmId: string): Promise<void>;
   listAnalyses(ownerId: string, isAdmin?: boolean): Promise<AnalysisRecord[]>;
-  saveAnalysis(
-    record: Omit<AnalysisRecord, 'id' | 'createdAt'>
-  ): Promise<AnalysisRecord>;
-  deleteAnalysis(analysisId: string): Promise<void>;
+  saveAnalysis(record: Omit<AnalysisRecord, 'id' | 'createdAt'>): Promise<AnalysisRecord>;
+  deleteAnalysis(analysisId: string, moduleType: ModuleType): Promise<void>;
+  listWeatherRecords(ownerId: string): Promise<WeatherRecordEntry[]>;
+  saveWeatherRecord(record: Omit<WeatherRecordEntry, 'id' | 'createdAt'>): Promise<WeatherRecordEntry>;
+  listCrops(): Promise<CropCatalogEntry[]>;
+  saveCrop(crop: Omit<CropCatalogEntry, 'id' | 'createdAt' | 'updatedAt'>): Promise<CropCatalogEntry>;
+  deleteCrop(cropId: string): Promise<void>;
   listChatMessages(ownerId: string): Promise<ChatMessage[]>;
   saveChatMessage(msg: Omit<ChatMessage, 'id' | 'createdAt'>): Promise<ChatMessage>;
   clearChatMessages(ownerId: string): Promise<void>;
@@ -73,314 +91,11 @@ export interface DataRepository {
     activity: Omit<FarmActivityRecord, 'id' | 'createdAt'>
   ): Promise<FarmActivityRecord>;
   deleteFarmActivity(activityId: string): Promise<void>;
+  listAdminLogs(): Promise<AdminLogEntry[]>;
+  saveAdminLog(entry: Omit<AdminLogEntry, 'id' | 'createdAt'>): Promise<AdminLogEntry>;
 }
-
-// ============================================================================
-// 1. Local Persistent Demo Adapter (localStorage)
-// ============================================================================
-
-function readLocalState(): DemoDatabaseState {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
-    if (!raw) {
-      const initial = createInitialDemoState();
-      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    const parsed = JSON.parse(raw) as DemoDatabaseState;
-    if (!Array.isArray(parsed.users) || !Array.isArray(parsed.farms)) {
-      const initial = createInitialDemoState();
-      window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(initial));
-      return initial;
-    }
-    return parsed;
-  } catch {
-    return createInitialDemoState();
-  }
-}
-
-function writeLocalState(state: DemoDatabaseState): void {
-  try {
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors in restricted environments
-  }
-}
-
-export function resetLocalDemoDatabase(): void {
-  try {
-    const fresh = createInitialDemoState();
-    window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(fresh));
-  } catch {
-    // Ignore
-  }
-}
-
-export class LocalDemoRepository implements DataRepository {
-  mode: 'demo' = 'demo';
-
-  async getOrCreateUserProfile(
-    uid: string,
-    defaults: { displayName: string; email: string }
-  ): Promise<UserProfile> {
-    const state = readLocalState();
-    const existing = state.users.find((u) => u.uid === uid);
-    if (existing) return existing;
-
-    const now = new Date().toISOString();
-    const created: UserProfile = {
-      uid,
-      displayName: sanitizeString(defaults.displayName, 100) || 'Farmer',
-      email: sanitizeString(defaults.email, 200) || 'farmer@demo.agrismart.local',
-      role: 'farmer',
-      state: 'Gujarat',
-      district: 'Anand',
-      village: '',
-      preferredLanguage: 'English',
-      farmingExperienceYears: 5,
-      createdAt: now,
-      updatedAt: now,
-    };
-    state.users.push(created);
-    writeLocalState(state);
-    return created;
-  }
-
-  async updateUserProfile(uid: string, updates: Partial<UserProfile>): Promise<UserProfile> {
-    const state = readLocalState();
-    const idx = state.users.findIndex((u) => u.uid === uid);
-    if (idx === -1) throw new Error('User profile not found.');
-
-    const updated: UserProfile = {
-      ...state.users[idx],
-      displayName: sanitizeString(updates.displayName ?? state.users[idx].displayName, 100),
-      phone: sanitizeString(updates.phone ?? state.users[idx].phone ?? '', 30),
-      state: sanitizeString(updates.state ?? state.users[idx].state, 80),
-      district: sanitizeString(updates.district ?? state.users[idx].district, 80),
-      village: sanitizeString(updates.village ?? state.users[idx].village ?? '', 80),
-      preferredLanguage: updates.preferredLanguage ?? state.users[idx].preferredLanguage,
-      farmingExperienceYears: clampNumber(
-        Number(updates.farmingExperienceYears ?? state.users[idx].farmingExperienceYears ?? 0),
-        0,
-        80
-      ),
-      updatedAt: new Date().toISOString(),
-    };
-    state.users[idx] = updated;
-    writeLocalState(state);
-    return updated;
-  }
-
-  async listAllUsers(): Promise<UserProfile[]> {
-    return readLocalState().users;
-  }
-
-  async listFarms(ownerId: string, isAdmin = false): Promise<FarmPlot[]> {
-    const state = readLocalState();
-    const list = isAdmin ? state.farms : state.farms.filter((f) => f.ownerId === ownerId);
-    return [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-  }
-
-  async createFarm(
-    ownerId: string,
-    farm: Omit<FarmPlot, 'id' | 'ownerId' | 'createdAt' | 'updatedAt'>
-  ): Promise<FarmPlot> {
-    const state = readLocalState();
-    const now = new Date().toISOString();
-    const created: FarmPlot = {
-      ...farm,
-      id: generateSafeId('farm'),
-      ownerId,
-      name: sanitizeString(farm.name, 100),
-      district: sanitizeString(farm.district, 80),
-      state: sanitizeString(farm.state, 80),
-      currentCrop: sanitizeString(farm.currentCrop ?? '', 80),
-      areaAcres: clampNumber(Number(farm.areaAcres), 0.05, 50000),
-      nitrogen: clampNumber(Number(farm.nitrogen), 0, 300),
-      phosphorus: clampNumber(Number(farm.phosphorus), 0, 300),
-      potassium: clampNumber(Number(farm.potassium), 0, 400),
-      soilPh: clampNumber(Number(farm.soilPh), 3.0, 10.0),
-      latitude: clampNumber(Number(farm.latitude), -90, 90),
-      longitude: clampNumber(Number(farm.longitude), -180, 180),
-      createdAt: now,
-      updatedAt: now,
-    };
-    state.farms.unshift(created);
-    writeLocalState(state);
-    return created;
-  }
-
-  async updateFarm(farmId: string, updates: Partial<FarmPlot>): Promise<void> {
-    const state = readLocalState();
-    const idx = state.farms.findIndex((f) => f.id === farmId);
-    if (idx === -1) return;
-    state.farms[idx] = {
-      ...state.farms[idx],
-      ...updates,
-      id: state.farms[idx].id,
-      ownerId: state.farms[idx].ownerId,
-      updatedAt: new Date().toISOString(),
-    };
-    writeLocalState(state);
-  }
-
-  async deleteFarm(farmId: string): Promise<void> {
-    const state = readLocalState();
-    state.farms = state.farms.filter((f) => f.id !== farmId);
-    writeLocalState(state);
-  }
-
-  async listAnalyses(ownerId: string, isAdmin = false): Promise<AnalysisRecord[]> {
-    const state = readLocalState();
-    const list = isAdmin ? state.analyses : state.analyses.filter((a) => a.ownerId === ownerId);
-    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-
-  async saveAnalysis(record: Omit<AnalysisRecord, 'id' | 'createdAt'>): Promise<AnalysisRecord> {
-    const state = readLocalState();
-    const created: AnalysisRecord = {
-      ...record,
-      id: generateSafeId('anl'),
-      farmName: sanitizeString(record.farmName, 100),
-      model: sanitizeString(record.model, 80),
-      title: sanitizeString(record.title, 160),
-      summary: sanitizeString(record.summary, 1500),
-      highlights: (record.highlights || []).slice(0, 8).map((h) => sanitizeString(h, 200)),
-      createdAt: new Date().toISOString(),
-    };
-    state.analyses.unshift(created);
-    writeLocalState(state);
-    return created;
-  }
-
-  async deleteAnalysis(analysisId: string): Promise<void> {
-    const state = readLocalState();
-    state.analyses = state.analyses.filter((a) => a.id !== analysisId);
-    writeLocalState(state);
-  }
-
-  async listChatMessages(ownerId: string): Promise<ChatMessage[]> {
-    const state = readLocalState();
-    return state.chatMessages
-      .filter((m) => m.ownerId === ownerId)
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
-  }
-
-  async saveChatMessage(msg: Omit<ChatMessage, 'id' | 'createdAt'>): Promise<ChatMessage> {
-    const state = readLocalState();
-    const sender: ChatMessage['sender'] = msg.sender === 'user' ? 'user' : 'assistant';
-    const source: ChatMessage['source'] =
-      msg.source === 'USER' || msg.source === 'LIVE_OLLAMA' || msg.source === 'DEMO'
-        ? msg.source
-        : sender === 'user'
-          ? 'USER'
-          : 'DEMO';
-    const content = sanitizeString(msg.content, 4000);
-    if (!content) {
-      throw new Error('Cannot save an empty chat message.');
-    }
-    const created: ChatMessage = {
-      ...msg,
-      id: generateSafeId('msg'),
-      sender,
-      source,
-      content,
-      createdAt: new Date().toISOString(),
-    };
-    state.chatMessages.push(created);
-    writeLocalState(state);
-    return created;
-  }
-
-  async clearChatMessages(ownerId: string): Promise<void> {
-    const state = readLocalState();
-    state.chatMessages = state.chatMessages.filter((m) => m.ownerId !== ownerId);
-    writeLocalState(state);
-  }
-
-  async listAdvisories(includeInactive = false): Promise<RegionalAdvisory[]> {
-    const state = readLocalState();
-    const list = includeInactive ? state.advisories : state.advisories.filter((a) => a.active);
-    return [...list].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  }
-
-  async createAdvisory(
-    advisory: Omit<RegionalAdvisory, 'id' | 'createdAt' | 'updatedAt'>
-  ): Promise<RegionalAdvisory> {
-    const state = readLocalState();
-    const now = new Date().toISOString();
-    const created: RegionalAdvisory = {
-      ...advisory,
-      id: generateSafeId('adv'),
-      title: sanitizeString(advisory.title, 140),
-      region: sanitizeString(advisory.region, 100),
-      message: sanitizeString(advisory.message, 1200),
-      createdAt: now,
-      updatedAt: now,
-    };
-    state.advisories.unshift(created);
-    writeLocalState(state);
-    return created;
-  }
-
-  async toggleAdvisoryActive(advisoryId: string, active: boolean): Promise<void> {
-    const state = readLocalState();
-    const idx = state.advisories.findIndex((a) => a.id === advisoryId);
-    if (idx === -1) return;
-    state.advisories[idx] = {
-      ...state.advisories[idx],
-      active,
-      updatedAt: new Date().toISOString(),
-    };
-    writeLocalState(state);
-  }
-
-  async deleteAdvisory(advisoryId: string): Promise<void> {
-    const state = readLocalState();
-    state.advisories = state.advisories.filter((a) => a.id !== advisoryId);
-    writeLocalState(state);
-  }
-
-  async listFarmActivities(ownerId: string): Promise<FarmActivityRecord[]> {
-    const state = readLocalState();
-    const activities = (state as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] }).farmActivities || [];
-    return activities
-      .filter((a) => a.ownerId === ownerId)
-      .sort((a, b) => b.date.localeCompare(a.date));
-  }
-
-  async saveFarmActivity(
-    activity: Omit<FarmActivityRecord, 'id' | 'createdAt'>
-  ): Promise<FarmActivityRecord> {
-    const state = readLocalState() as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] };
-    const created: FarmActivityRecord = {
-      ...activity,
-      id: generateSafeId('act'),
-      farmName: sanitizeString(activity.farmName, 100),
-      summary: sanitizeString(activity.summary, 400),
-      cropName: sanitizeString(activity.cropName ?? '', 80) || undefined,
-      quantityNote: sanitizeString(activity.quantityNote ?? '', 120) || undefined,
-      createdAt: new Date().toISOString(),
-    };
-    state.farmActivities = [created, ...(state.farmActivities || [])];
-    writeLocalState(state);
-    return created;
-  }
-
-  async deleteFarmActivity(activityId: string): Promise<void> {
-    const state = readLocalState() as DemoDatabaseState & { farmActivities?: FarmActivityRecord[] };
-    state.farmActivities = (state.farmActivities || []).filter((a) => a.id !== activityId);
-    writeLocalState(state);
-  }
-}
-
-// ============================================================================
-// 2. Production Firebase Firestore Adapter (Strictly synced with firestore.rules)
-// ============================================================================
 
 export class FirestoreRepository implements DataRepository {
-  mode: 'firebase' = 'firebase';
-
   private requireDb() {
     if (!db) throw new Error('Firestore is not initialized.');
     return db;
@@ -388,7 +103,7 @@ export class FirestoreRepository implements DataRepository {
 
   async getOrCreateUserProfile(
     uid: string,
-    defaults: { displayName: string; email: string }
+    defaults: { displayName: string; email: string; role?: 'farmer' | 'expert'; state?: string; district?: string }
   ): Promise<UserProfile> {
     const firestore = this.requireDb();
     const path = `users/${uid}`;
@@ -400,7 +115,13 @@ export class FirestoreRepository implements DataRepository {
 
       if (snap.exists()) {
         const data = snap.data();
-        const resolvedRole = isBootstrappedAdmin ? 'admin' : 'farmer';
+        const storedRole: UserRole =
+          data.role === 'expert' ? 'expert' : data.role === 'admin' ? 'admin' : 'farmer';
+        const resolvedRole: UserRole = isBootstrappedAdmin
+          ? 'admin'
+          : storedRole === 'expert'
+            ? 'expert'
+            : 'farmer';
         return {
           uid: data.uid,
           displayName: data.displayName,
@@ -417,17 +138,21 @@ export class FirestoreRepository implements DataRepository {
         };
       }
 
-      const role = isBootstrappedAdmin ? 'admin' : 'farmer';
+      const role: UserRole = isBootstrappedAdmin
+        ? 'admin'
+        : defaults.role === 'expert'
+          ? 'expert'
+          : 'farmer';
       const payload = {
         uid,
         displayName: sanitizeString(defaults.displayName, 100) || 'Farmer',
         email: sanitizeString(defaults.email, 200),
         role,
         phone: '',
-        state: 'Gujarat',
-        district: 'Anand',
+        state: sanitizeString(defaults.state || 'Gujarat', 80) || 'Gujarat',
+        district: sanitizeString(defaults.district || 'Anand', 80) || 'Anand',
         village: '',
-        preferredLanguage: 'English',
+        preferredLanguage: 'English' as const,
         farmingExperienceYears: 5,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -465,14 +190,17 @@ export class FirestoreRepository implements DataRepository {
       await updateDoc(ref, safePatch);
       const snap = await getDoc(ref);
       const d = snap.data() || {};
+      const resolvedRole: UserRole =
+        String(d.email || '').trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
+          ? 'admin'
+          : d.role === 'expert'
+            ? 'expert'
+            : 'farmer';
       return {
         uid,
         displayName: d.displayName || safePatch.displayName,
         email: d.email || '',
-        role:
-          String(d.email || '').trim().toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL.toLowerCase()
-            ? 'admin'
-            : 'farmer',
+        role: resolvedRole,
         phone: d.phone || '',
         state: d.state || safePatch.state,
         district: d.district || safePatch.district,
@@ -487,6 +215,19 @@ export class FirestoreRepository implements DataRepository {
     }
   }
 
+  async updateUserRoleByAdmin(uid: string, role: 'farmer' | 'expert'): Promise<void> {
+    const firestore = this.requireDb();
+    const path = `users/${uid}`;
+    try {
+      await updateDoc(doc(firestore, 'users', uid), {
+        role,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.UPDATE, path);
+    }
+  }
+
   async listAllUsers(): Promise<UserProfile[]> {
     const firestore = this.requireDb();
     const path = 'users';
@@ -494,11 +235,13 @@ export class FirestoreRepository implements DataRepository {
       const snap = await getDocs(collection(firestore, path));
       return snap.docs.map((docSnap) => {
         const d = docSnap.data();
+        const role: UserRole =
+          d.role === 'admin' ? 'admin' : d.role === 'expert' ? 'expert' : 'farmer';
         return {
           uid: d.uid,
           displayName: d.displayName,
           email: d.email,
-          role: d.role === 'admin' ? 'admin' : 'farmer',
+          role,
           phone: d.phone || '',
           state: d.state,
           district: d.district,
@@ -519,7 +262,7 @@ export class FirestoreRepository implements DataRepository {
     const path = 'farms';
     try {
       const q = isAdmin
-        ? query(collection(firestore, path), orderBy('updatedAt', 'desc'))
+        ? query(collection(firestore, path))
         : query(collection(firestore, path), where('ownerId', '==', ownerId));
       const snap = await getDocs(q);
       return snap.docs
@@ -581,12 +324,20 @@ export class FirestoreRepository implements DataRepository {
         season: farm.season,
         currentCrop: sanitizeString(farm.currentCrop ?? '', 80),
         ...(farm.sowingDate ? { sowingDate: sanitizeString(farm.sowingDate, 30) } : {}),
-        ...(farm.expectedHarvestDate ? { expectedHarvestDate: sanitizeString(farm.expectedHarvestDate, 30) } : {}),
+        ...(farm.expectedHarvestDate
+          ? { expectedHarvestDate: sanitizeString(farm.expectedHarvestDate, 30) }
+          : {}),
         ...(farm.soilTestDate ? { soilTestDate: sanitizeString(farm.soilTestDate, 30) } : {}),
         ...(farm.soilTestLab ? { soilTestLab: sanitizeString(farm.soilTestLab, 100) } : {}),
-        ...(farm.lastIrrigationDate ? { lastIrrigationDate: sanitizeString(farm.lastIrrigationDate, 30) } : {}),
-        ...(farm.lastFertilizerNote ? { lastFertilizerNote: sanitizeString(farm.lastFertilizerNote, 160) } : {}),
-        ...(Array.isArray(farm.previousHarvests) ? { previousHarvests: farm.previousHarvests.slice(0, 20) } : {}),
+        ...(farm.lastIrrigationDate
+          ? { lastIrrigationDate: sanitizeString(farm.lastIrrigationDate, 30) }
+          : {}),
+        ...(farm.lastFertilizerNote
+          ? { lastFertilizerNote: sanitizeString(farm.lastFertilizerNote, 160) }
+          : {}),
+        ...(Array.isArray(farm.previousHarvests)
+          ? { previousHarvests: farm.previousHarvests.slice(0, 20) }
+          : {}),
         nitrogen: clampNumber(Number(farm.nitrogen), 0, 300),
         phosphorus: clampNumber(Number(farm.phosphorus), 0, 300),
         potassium: clampNumber(Number(farm.potassium), 0, 400),
@@ -647,16 +398,18 @@ export class FirestoreRepository implements DataRepository {
 
   async listAnalyses(ownerId: string, isAdmin = false): Promise<AnalysisRecord[]> {
     const firestore = this.requireDb();
-    const path = 'analyses';
-    try {
-      const q = isAdmin
-        ? query(collection(firestore, path))
-        : query(collection(firestore, path), where('ownerId', '==', ownerId));
-      const snap = await getDocs(q);
-      return snap.docs
-        .map((docSnap) => {
+    const collections = ['crop_recommendations', 'disease_detections', 'yield_predictions', 'analyses'];
+    const combined: AnalysisRecord[] = [];
+
+    for (const col of collections) {
+      try {
+        const q = isAdmin
+          ? query(collection(firestore, col))
+          : query(collection(firestore, col), where('ownerId', '==', ownerId));
+        const snap = await getDocs(q);
+        for (const docSnap of snap.docs) {
           const d = docSnap.data();
-          return {
+          combined.push({
             id: d.id,
             ownerId: d.ownerId,
             farmId: d.farmId,
@@ -669,18 +422,21 @@ export class FirestoreRepository implements DataRepository {
             severity: d.severity,
             highlights: Array.isArray(d.highlights) ? d.highlights : [],
             createdAt: timestampToIso(d.createdAt),
-          } as AnalysisRecord;
-        })
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, path);
+          } as AnalysisRecord);
+        }
+      } catch {
+        // Skip inaccessible legacy collection if not present
+      }
     }
+
+    return combined.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   async saveAnalysis(record: Omit<AnalysisRecord, 'id' | 'createdAt'>): Promise<AnalysisRecord> {
     const firestore = this.requireDb();
     const id = generateSafeId('anl');
-    const path = `analyses/${id}`;
+    const col = getCollectionForModule(record.moduleType);
+    const path = `${col}/${id}`;
     try {
       const highlights = (record.highlights || [])
         .slice(0, 8)
@@ -710,33 +466,179 @@ export class FirestoreRepository implements DataRepository {
         farmName: sanitizeString(record.farmName, 100) || 'Farm Plot',
         moduleType,
         source,
-        model: sanitizeString(record.model, 80) || 'agrismart-demo',
+        model: sanitizeString(record.model, 80) || 'agrismart-rule',
         title: title.length >= 2 ? title : 'Field Analysis',
         summary: summary.length >= 2 ? summary : 'Agronomic analysis completed.',
         severity,
         highlights,
         createdAt: serverTimestamp(),
       };
-      await setDoc(doc(firestore, 'analyses', id), payload);
+      await setDoc(doc(firestore, col, id), payload);
       return { ...payload, createdAt: new Date().toISOString() };
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, path);
     }
   }
 
-  async deleteAnalysis(analysisId: string): Promise<void> {
+  async deleteAnalysis(analysisId: string, moduleType: ModuleType): Promise<void> {
     const firestore = this.requireDb();
-    const path = `analyses/${analysisId}`;
+    const col = getCollectionForModule(moduleType);
     try {
-      await deleteDoc(doc(firestore, 'analyses', analysisId));
+      await deleteDoc(doc(firestore, col, analysisId));
+    } catch {
+      // Fallback delete on legacy analyses collection
+      try {
+        await deleteDoc(doc(firestore, 'analyses', analysisId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `${col}/${analysisId}`);
+      }
+    }
+  }
+
+  async listWeatherRecords(ownerId: string): Promise<WeatherRecordEntry[]> {
+    const firestore = this.requireDb();
+    const path = 'weather_records';
+    try {
+      const q = query(collection(firestore, path), where('ownerId', '==', ownerId));
+      const snap = await getDocs(q);
+      return snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: d.id,
+            ownerId: d.ownerId,
+            locationLabel: d.locationLabel,
+            latitude: Number(d.latitude),
+            longitude: Number(d.longitude),
+            temperatureC: Number(d.temperatureC),
+            humidityPct: Number(d.humidityPct ?? 0),
+            precipitationMm: Number(d.precipitationMm ?? 0),
+            windSpeedKmh: Number(d.windSpeedKmh ?? 0),
+            condition: d.condition || '',
+            source: d.source,
+            fetchedAt: d.fetchedAt || timestampToIso(d.createdAt),
+            createdAt: timestampToIso(d.createdAt),
+          } as WeatherRecordEntry;
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    } catch {
+      return [];
+    }
+  }
+
+  async saveWeatherRecord(
+    record: Omit<WeatherRecordEntry, 'id' | 'createdAt'>
+  ): Promise<WeatherRecordEntry> {
+    const firestore = this.requireDb();
+    const id = generateSafeId('wth');
+    const path = `weather_records/${id}`;
+    try {
+      const payload = {
+        id,
+        ownerId: record.ownerId,
+        locationLabel: sanitizeString(record.locationLabel, 120),
+        latitude: Number(record.latitude),
+        longitude: Number(record.longitude),
+        temperatureC: Number(record.temperatureC),
+        humidityPct: Number(record.humidityPct),
+        precipitationMm: Number(record.precipitationMm),
+        windSpeedKmh: Number(record.windSpeedKmh),
+        condition: sanitizeString(record.condition, 80),
+        source: record.source,
+        fetchedAt: sanitizeString(record.fetchedAt, 40),
+        createdAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestore, 'weather_records', id), payload);
+      return { ...payload, createdAt: new Date().toISOString() };
     } catch (error) {
-      handleFirestoreError(error, OperationType.DELETE, path);
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  async listCrops(): Promise<CropCatalogEntry[]> {
+    const firestore = this.requireDb();
+    const path = 'crops';
+    try {
+      const snap = await getDocs(collection(firestore, path));
+      return snap.docs.map((docSnap) => {
+        const d = docSnap.data();
+        return {
+          id: d.id,
+          cropName: d.cropName,
+          localName: d.localName || '',
+          season: d.season,
+          preferredSoils: Array.isArray(d.preferredSoils) ? d.preferredSoils : ['Alluvial'],
+          phMin: Number(d.phMin ?? 6.0),
+          phMax: Number(d.phMax ?? 7.8),
+          tempMinC: Number(d.tempMinC ?? 15),
+          tempMaxC: Number(d.tempMaxC ?? 35),
+          rainMinMm: Number(d.rainMinMm ?? 200),
+          rainMaxMm: Number(d.rainMaxMm ?? 1200),
+          waterNeed: d.waterNeed || 'Moderate',
+          durationDays: d.durationDays || '110 days',
+          avgYieldQuintalsPerAcre: Number(d.avgYieldQuintalsPerAcre ?? 12),
+          sowingWindow: d.sowingWindow || '',
+          fertilizerGuidance: d.fertilizerGuidance || '',
+          irrigationGuidance: d.irrigationGuidance || '',
+          createdBy: d.createdBy,
+          createdAt: timestampToIso(d.createdAt),
+          updatedAt: timestampToIso(d.updatedAt),
+        } as CropCatalogEntry;
+      });
+    } catch {
+      return [];
+    }
+  }
+
+  async saveCrop(
+    crop: Omit<CropCatalogEntry, 'id' | 'createdAt' | 'updatedAt'>
+  ): Promise<CropCatalogEntry> {
+    const firestore = this.requireDb();
+    const id = generateSafeId('crop');
+    const path = `crops/${id}`;
+    try {
+      const payload = {
+        id,
+        cropName: sanitizeString(crop.cropName, 100),
+        localName: sanitizeString(crop.localName, 100),
+        season: crop.season,
+        preferredSoils: crop.preferredSoils,
+        phMin: Number(crop.phMin),
+        phMax: Number(crop.phMax),
+        tempMinC: Number(crop.tempMinC),
+        tempMaxC: Number(crop.tempMaxC),
+        rainMinMm: Number(crop.rainMinMm),
+        rainMaxMm: Number(crop.rainMaxMm),
+        waterNeed: crop.waterNeed,
+        durationDays: sanitizeString(crop.durationDays, 40),
+        avgYieldQuintalsPerAcre: Number(crop.avgYieldQuintalsPerAcre),
+        sowingWindow: sanitizeString(crop.sowingWindow, 80),
+        fertilizerGuidance: sanitizeString(crop.fertilizerGuidance, 500),
+        irrigationGuidance: sanitizeString(crop.irrigationGuidance, 500),
+        createdBy: crop.createdBy,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestore, 'crops', id), payload);
+      const now = new Date().toISOString();
+      return { ...payload, createdAt: now, updatedAt: now };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
+
+  async deleteCrop(cropId: string): Promise<void> {
+    const firestore = this.requireDb();
+    try {
+      await deleteDoc(doc(firestore, 'crops', cropId));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `crops/${cropId}`);
     }
   }
 
   async listChatMessages(ownerId: string): Promise<ChatMessage[]> {
     const firestore = this.requireDb();
-    const path = 'chatMessages';
+    const path = 'conversations';
     try {
       const q = query(collection(firestore, path), where('ownerId', '==', ownerId));
       const snap = await getDocs(q);
@@ -762,7 +664,7 @@ export class FirestoreRepository implements DataRepository {
   async saveChatMessage(msg: Omit<ChatMessage, 'id' | 'createdAt'>): Promise<ChatMessage> {
     const firestore = this.requireDb();
     const id = generateSafeId('msg');
-    const path = `chatMessages/${id}`;
+    const path = `conversations/${id}`;
     try {
       const sender: ChatMessage['sender'] = msg.sender === 'user' ? 'user' : 'assistant';
       const source: ChatMessage['source'] =
@@ -788,7 +690,7 @@ export class FirestoreRepository implements DataRepository {
         source,
         createdAt: serverTimestamp(),
       };
-      await setDoc(doc(firestore, 'chatMessages', id), payload);
+      await setDoc(doc(firestore, 'conversations', id), payload);
       return {
         id,
         ownerId: msg.ownerId,
@@ -808,16 +710,16 @@ export class FirestoreRepository implements DataRepository {
     const firestore = this.requireDb();
     for (const m of messages) {
       try {
-        await deleteDoc(doc(firestore, 'chatMessages', m.id));
+        await deleteDoc(doc(firestore, 'conversations', m.id));
       } catch (error) {
-        handleFirestoreError(error, OperationType.DELETE, `chatMessages/${m.id}`);
+        handleFirestoreError(error, OperationType.DELETE, `conversations/${m.id}`);
       }
     }
   }
 
   async listAdvisories(includeInactive = false): Promise<RegionalAdvisory[]> {
     const firestore = this.requireDb();
-    const path = 'advisories';
+    const path = 'notifications';
     try {
       const q = includeInactive
         ? query(collection(firestore, path))
@@ -850,8 +752,8 @@ export class FirestoreRepository implements DataRepository {
     advisory: Omit<RegionalAdvisory, 'id' | 'createdAt' | 'updatedAt'>
   ): Promise<RegionalAdvisory> {
     const firestore = this.requireDb();
-    const id = generateSafeId('adv');
-    const path = `advisories/${id}`;
+    const id = generateSafeId('ntf');
+    const path = `notifications/${id}`;
     try {
       const payload = {
         id,
@@ -866,7 +768,7 @@ export class FirestoreRepository implements DataRepository {
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
-      await setDoc(doc(firestore, 'advisories', id), payload);
+      await setDoc(doc(firestore, 'notifications', id), payload);
       const now = new Date().toISOString();
       return { ...payload, createdAt: now, updatedAt: now };
     } catch (error) {
@@ -876,9 +778,9 @@ export class FirestoreRepository implements DataRepository {
 
   async toggleAdvisoryActive(advisoryId: string, active: boolean): Promise<void> {
     const firestore = this.requireDb();
-    const path = `advisories/${advisoryId}`;
+    const path = `notifications/${advisoryId}`;
     try {
-      await updateDoc(doc(firestore, 'advisories', advisoryId), {
+      await updateDoc(doc(firestore, 'notifications', advisoryId), {
         active,
         updatedAt: serverTimestamp(),
       });
@@ -889,9 +791,9 @@ export class FirestoreRepository implements DataRepository {
 
   async deleteAdvisory(advisoryId: string): Promise<void> {
     const firestore = this.requireDb();
-    const path = `advisories/${advisoryId}`;
+    const path = `notifications/${advisoryId}`;
     try {
-      await deleteDoc(doc(firestore, 'advisories', advisoryId));
+      await deleteDoc(doc(firestore, 'notifications', advisoryId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
     }
@@ -899,7 +801,7 @@ export class FirestoreRepository implements DataRepository {
 
   async listFarmActivities(ownerId: string): Promise<FarmActivityRecord[]> {
     const firestore = this.requireDb();
-    const path = 'farmActivities';
+    const path = 'farming_activities';
     try {
       const q = query(collection(firestore, path), where('ownerId', '==', ownerId));
       const snap = await getDocs(q);
@@ -931,7 +833,7 @@ export class FirestoreRepository implements DataRepository {
   ): Promise<FarmActivityRecord> {
     const firestore = this.requireDb();
     const id = generateSafeId('act');
-    const path = `farmActivities/${id}`;
+    const path = `farming_activities/${id}`;
     try {
       const payload = {
         id,
@@ -948,7 +850,7 @@ export class FirestoreRepository implements DataRepository {
           : {}),
         createdAt: serverTimestamp(),
       };
-      await setDoc(doc(firestore, 'farmActivities', id), payload);
+      await setDoc(doc(firestore, 'farming_activities', id), payload);
       return {
         ...payload,
         createdAt: new Date().toISOString(),
@@ -960,14 +862,58 @@ export class FirestoreRepository implements DataRepository {
 
   async deleteFarmActivity(activityId: string): Promise<void> {
     const firestore = this.requireDb();
-    const path = `farmActivities/${activityId}`;
+    const path = `farming_activities/${activityId}`;
     try {
-      await deleteDoc(doc(firestore, 'farmActivities', activityId));
+      await deleteDoc(doc(firestore, 'farming_activities', activityId));
     } catch (error) {
       handleFirestoreError(error, OperationType.DELETE, path);
     }
   }
+
+  async listAdminLogs(): Promise<AdminLogEntry[]> {
+    const firestore = this.requireDb();
+    const path = 'admin_logs';
+    try {
+      const snap = await getDocs(collection(firestore, path));
+      return snap.docs
+        .map((docSnap) => {
+          const d = docSnap.data();
+          return {
+            id: d.id,
+            actorId: d.actorId,
+            actorEmail: d.actorEmail,
+            action: d.action,
+            target: d.target,
+            details: d.details || '',
+            createdAt: timestampToIso(d.createdAt),
+          } as AdminLogEntry;
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    } catch {
+      return [];
+    }
+  }
+
+  async saveAdminLog(entry: Omit<AdminLogEntry, 'id' | 'createdAt'>): Promise<AdminLogEntry> {
+    const firestore = this.requireDb();
+    const id = generateSafeId('log');
+    const path = `admin_logs/${id}`;
+    try {
+      const payload = {
+        id,
+        actorId: entry.actorId,
+        actorEmail: sanitizeString(entry.actorEmail, 200),
+        action: sanitizeString(entry.action, 80),
+        target: sanitizeString(entry.target, 160),
+        details: sanitizeString(entry.details, 500),
+        createdAt: serverTimestamp(),
+      };
+      await setDoc(doc(firestore, 'admin_logs', id), payload);
+      return { ...payload, createdAt: new Date().toISOString() };
+    } catch (error) {
+      handleFirestoreError(error, OperationType.CREATE, path);
+    }
+  }
 }
 
-export const localDemoRepo = new LocalDemoRepository();
 export const firestoreRepo = new FirestoreRepository();

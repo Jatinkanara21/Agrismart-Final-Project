@@ -195,7 +195,78 @@ test('Express API endpoints enforce validation, auth, honest AI fallback/unavail
     const adminUnauth = await fetch(`${baseUrl}/api/admin/health`);
     assert.equal(adminUnauth.status, 401);
 
-    // 6. Unknown API route returns 404 JSON
+    const authMeUnauth = await fetch(`${baseUrl}/api/auth/me`);
+    assert.equal(authMeUnauth.status, 401);
+
+    const profileUnauth = await fetch(`${baseUrl}/api/farmers/profile`);
+    assert.equal(profileUnauth.status, 401);
+
+    const notificationsUnauth = await fetch(`${baseUrl}/api/notifications`);
+    assert.equal(notificationsUnauth.status, 401);
+
+    const reportsUnauth = await fetch(`${baseUrl}/api/admin/reports`);
+    assert.equal(reportsUnauth.status, 401);
+
+    // 6. Crop catalog & rebuilt recommendation / decision-engine endpoints
+    const cropsRes = await fetch(`${baseUrl}/api/crops`);
+    assert.equal(cropsRes.status, 200);
+    const cropsBody = (await cropsRes.json()) as { crops: Array<{ id: string; cropName: string }> };
+    assert.ok(Array.isArray(cropsBody.crops) && cropsBody.crops.length >= 6);
+
+    const recRes = await fetch(`${baseUrl}/api/recommendations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        state: 'Gujarat',
+        district: 'Anand',
+        soilType: 'Alluvial',
+        soilPh: 7.0,
+        nitrogen: 75,
+        phosphorus: 50,
+        potassium: 55,
+        temperatureC: 29,
+        humidityPct: 72,
+        rainfallMm: 850,
+        areaAcres: 4,
+        season: 'Kharif',
+        irrigationType: 'Canal',
+      }),
+    });
+    assert.equal(recRes.status, 200);
+    const recBody = (await recRes.json()) as { source: string; recommendations: unknown[] };
+    assert.equal(recBody.source, 'RULE_BASELINE');
+    assert.ok(Array.isArray(recBody.recommendations) && recBody.recommendations.length > 0);
+
+    const decisionRes = await fetch(`${baseUrl}/api/decision-engine`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        farm: {
+          name: 'Anand Plot',
+          state: 'Gujarat',
+          district: 'Anand',
+          soilType: 'Alluvial',
+          soilPh: 7.0,
+          nitrogen: 75,
+          phosphorus: 50,
+          potassium: 55,
+          season: 'Kharif',
+          irrigationType: 'Canal',
+          areaAcres: 4,
+          currentCrop: 'Rice (Paddy)',
+        },
+      }),
+    });
+    assert.equal(decisionRes.status, 200);
+    const decisionBody = (await decisionRes.json()) as {
+      source: string;
+      actionBlocks: Array<{ evidenceTag?: string }>;
+    };
+    assert.equal(decisionBody.source, 'RULE_BASELINE');
+    assert.ok(Array.isArray(decisionBody.actionBlocks) && decisionBody.actionBlocks.length > 0);
+    assert.ok(decisionBody.actionBlocks[0].evidenceTag);
+
+    // 7. Unknown API route returns 404 JSON
     const missing = await fetch(`${baseUrl}/api/does-not-exist`);
     assert.equal(missing.status, 404);
   } finally {

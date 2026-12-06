@@ -215,7 +215,16 @@ export async function deleteFarmFromFirestore(farmId: string, token: string): Pr
 }
 
 export async function listCollectionForAdmin<T>(
-  collectionId: 'users' | 'farms' | 'analyses' | 'advisories',
+  collectionId:
+    | 'users'
+    | 'farms'
+    | 'crops'
+    | 'analyses'
+    | 'crop_recommendations'
+    | 'disease_detections'
+    | 'yield_predictions'
+    | 'notifications'
+    | 'admin_logs',
   token: string,
   pageSize = 100
 ): Promise<T[]> {
@@ -234,6 +243,7 @@ export async function listCollectionForAdmin<T>(
 
 export async function getAdminStatsSummary(token: string): Promise<{
   totalFarmers: number;
+  totalExperts: number;
   totalAdmins: number;
   totalFarms: number;
   totalAcres: number;
@@ -244,25 +254,38 @@ export async function getAdminStatsSummary(token: string): Promise<{
   decisionAnalyses: number;
   users: UserProfile[];
 }> {
-  const [users, farms, analyses] = await Promise.all([
+  const [users, farms, cropRecs, diseaseDetects, yieldPreds, legacyAnalyses] = await Promise.all([
     listCollectionForAdmin<UserProfile>('users', token, 200),
     listCollectionForAdmin<FarmPlot>('farms', token, 200),
-    listCollectionForAdmin<{ moduleType?: string }>('analyses', token, 200),
+    listCollectionForAdmin<{ moduleType?: string }>('crop_recommendations', token, 200).catch(() => []),
+    listCollectionForAdmin<{ moduleType?: string }>('disease_detections', token, 200).catch(() => []),
+    listCollectionForAdmin<{ moduleType?: string }>('yield_predictions', token, 200).catch(() => []),
+    listCollectionForAdmin<{ moduleType?: string }>('analyses', token, 200).catch(() => []),
   ]);
 
   const totalAcres = farms.reduce((sum, f) => sum + Number(f.areaAcres || 0), 0);
   const totalAdmins = users.filter((u) => u.role === 'admin').length;
+  const totalExperts = users.filter((u) => u.role === 'expert').length;
+
+  const cropAnalyses =
+    cropRecs.length + legacyAnalyses.filter((a) => a.moduleType === 'crop').length;
+  const diseaseAnalyses =
+    diseaseDetects.length + legacyAnalyses.filter((a) => a.moduleType === 'disease').length;
+  const yieldAnalyses =
+    yieldPreds.length + legacyAnalyses.filter((a) => a.moduleType === 'yield').length;
+  const decisionAnalyses = legacyAnalyses.filter((a) => a.moduleType === 'decision').length;
 
   return {
-    totalFarmers: users.length - totalAdmins,
+    totalFarmers: users.filter((u) => u.role === 'farmer').length,
+    totalExperts,
     totalAdmins,
     totalFarms: farms.length,
     totalAcres: Number(totalAcres.toFixed(2)),
-    totalAnalyses: analyses.length,
-    cropAnalyses: analyses.filter((a) => a.moduleType === 'crop').length,
-    diseaseAnalyses: analyses.filter((a) => a.moduleType === 'disease').length,
-    yieldAnalyses: analyses.filter((a) => a.moduleType === 'yield').length,
-    decisionAnalyses: analyses.filter((a) => a.moduleType === 'decision').length,
+    totalAnalyses: cropAnalyses + diseaseAnalyses + yieldAnalyses + decisionAnalyses,
+    cropAnalyses,
+    diseaseAnalyses,
+    yieldAnalyses,
+    decisionAnalyses,
     users,
   };
 }

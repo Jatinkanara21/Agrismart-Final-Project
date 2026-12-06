@@ -599,7 +599,12 @@ Return strict JSON:
       ),
       riskLevel: parsed.riskLevel === 'high' || parsed.riskLevel === 'moderate' ? parsed.riskLevel : 'normal',
       riskIndicators: Array.isArray(parsed.riskIndicators) ? parsed.riskIndicators.slice(0, 5) : [],
-      actionBlocks: Array.isArray(parsed.actionBlocks) ? parsed.actionBlocks.slice(0, 4) : [],
+      actionBlocks: Array.isArray(parsed.actionBlocks)
+        ? parsed.actionBlocks.slice(0, 4).map((b) => ({
+            ...b,
+            evidenceTag: b.evidenceTag || 'AI / Rule Advisory',
+          }))
+        : [],
       sevenDaySchedule: Array.isArray(parsed.sevenDaySchedule) ? parsed.sevenDaySchedule.slice(0, 7) : [],
     };
   } catch (err) {
