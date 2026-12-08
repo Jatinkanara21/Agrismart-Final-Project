@@ -123,6 +123,44 @@ interface AgriContextValue {
 
 const AgriContext = createContext<AgriContextValue | null>(null);
 
+function formatFirebaseAuthError(err: unknown, fallback: string): string {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const raw = err instanceof Error ? err.message : fallback;
+  const combined = `${code} ${raw}`.toLowerCase();
+
+  if (combined.includes('email-already-in-use')) {
+    return 'An account with this email already exists. Use Login, Google Sign-In, or Forgot Password instead.';
+  }
+  if (combined.includes('invalid-credential') || combined.includes('wrong-password') || combined.includes('user-not-found')) {
+    return 'Incorrect email or password. Check your details, use Forgot Password, or continue with Google Sign-In.';
+  }
+  if (combined.includes('weak-password')) {
+    return 'Password is too weak. Please enter at least 6 characters.';
+  }
+  if (combined.includes('invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (combined.includes('too-many-requests')) {
+    return 'Too many sign-in attempts. Please wait a few minutes before retrying.';
+  }
+  if (combined.includes('popup-closed-by-user')) {
+    return 'Sign-in window was closed. Please try signing in again.';
+  }
+  if (combined.includes('popup-blocked')) {
+    return 'Browser blocked the Google sign-in popup. Allow popups or sign in with Email and Password.';
+  }
+  if (combined.includes('unauthorized-domain')) {
+    return 'This website domain needs to be listed under Firebase Authentication → Authorized domains.';
+  }
+  if (combined.includes('operation-not-allowed')) {
+    return 'Email/Password sign-in is currently disabled in Firebase Authentication Console.';
+  }
+  return raw.replace('Firebase: ', '') || fallback;
+}
+
 export function AgriProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -472,12 +510,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Google Sign-In failed.';
-      if (message.includes('popup-closed-by-user')) {
-        setAuthError('Sign-in window was closed. Please try signing in again.');
-      } else {
-        setAuthError(`Google Sign-In could not complete (${message}).`);
-      }
+      setAuthError(formatFirebaseAuthError(err, 'Google Sign-In failed.'));
     }
   }, []);
 
@@ -491,8 +524,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Email sign-in failed.';
-      setAuthError(msg.replace('Firebase: ', ''));
+      setAuthError(formatFirebaseAuthError(err, 'Email sign-in failed.'));
     }
   }, []);
 
@@ -517,8 +549,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         `Verification link sent to ${input.email.trim()}. Please verify your email address to activate cloud sync.`
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Registration failed.';
-      setAuthError(msg.replace('Firebase: ', ''));
+      setPendingRegMeta(null);
+      setAuthError(formatFirebaseAuthError(err, 'Registration failed.'));
     }
   }, []);
 
@@ -533,8 +565,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       await sendPasswordResetEmail(auth, email.trim());
       setAuthNotice(`Password reset link sent to ${email.trim()}. Check your inbox and spam folder.`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not send password reset email.';
-      setAuthError(msg.replace('Firebase: ', ''));
+      setAuthError(formatFirebaseAuthError(err, 'Could not send password reset email.'));
     }
   }, []);
 

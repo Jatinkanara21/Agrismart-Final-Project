@@ -245,7 +245,35 @@ export function SignInScreen() {
               </button>
             </div>
 
-            {(localError || authError) && <ErrorAlert message={localError || authError || ''} />}
+            {(localError || authError) && (
+              <div className="space-y-2">
+                <ErrorAlert message={localError || authError || ''} />
+                {mode === 'register' && (authError || '').includes('already exists') && (
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('login');
+                        setLocalError(null);
+                      }}
+                      className="text-xs font-semibold text-[#166534] underline underline-offset-2 hover:text-[#14532D]"
+                    >
+                      Switch to Login →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('reset');
+                        setLocalError(null);
+                      }}
+                      className="text-xs font-semibold text-[#526157] underline underline-offset-2 hover:text-[#17211A]"
+                    >
+                      Forgot Password?
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             {authNotice && (
               <div className="rounded-xl border border-[#86EFAC] bg-[#DCFCE7] px-4 py-3 text-xs text-[#14532D] flex items-start gap-2">
