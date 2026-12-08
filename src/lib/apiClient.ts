@@ -1,4 +1,13 @@
 import { auth } from './firebase';
+import {
+  computeDemoAgriBotReply,
+  computeDemoCropRecommendation,
+  computeDemoDecisionPlan,
+  computeDemoDiseaseDiagnosis,
+  computeDemoYieldPrediction,
+} from '../utils/agronomy';
+import { DEFAULT_INDIAN_CROP_CATALOG } from '../utils/cropCatalogData';
+import { fetchOpenMeteoForecast, fetchOpenMeteoGeocode } from '../utils/openMeteo';
 import type {
   AdminTelemetryResponse,
   ChatRequestInput,
@@ -17,6 +26,19 @@ import type {
   YieldPredictionResponse,
 } from '../types/agrismart';
 
+const API_BASE = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+
+function resolveApiUrl(path: string): string {
+  return API_BASE ? `${API_BASE}${path}` : path;
+}
+
+class StaticBackendUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StaticBackendUnavailableError';
+  }
+}
+
 async function getAuthHeaders(): Promise<Record<string, string>> {
   const currentUser = auth?.currentUser;
   if (!currentUser) return {};
@@ -29,7 +51,7 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
 }
 
 async function apiFetch<T>(
-  url: string,
+  path: string,
   options?: RequestInit,
   timeoutMs = 32000,
   allowStatusCodes: number[] = []
@@ -38,7 +60,7 @@ async function apiFetch<T>(
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const authHeaders = await getAuthHeaders();
-    const res = await fetch(url, {
+    const res = await fetch(resolveApiUrl(path), {
       ...options,
       headers: {
         'Content-Type': 'application/json',
@@ -58,6 +80,10 @@ async function apiFetch<T>(
       }
     }
 
+    if (res.status === 404 || (!res.ok && data === null)) {
+      throw new StaticBackendUnavailableError(`Backend endpoint unavailable (HTTP ${res.status}).`);
+    }
+
     if (!res.ok && !allowStatusCodes.includes(res.status)) {
       const msg =
         typeof data?.error === 'string' && data.error
@@ -67,12 +93,15 @@ async function apiFetch<T>(
     }
 
     if (data === null) {
-      throw new Error('The server returned an unexpected non-JSON response. Please retry.');
+      throw new StaticBackendUnavailableError('Non-JSON response received from static host.');
     }
     return data as T;
   } catch (err) {
     if (err instanceof Error && err.name === 'AbortError') {
       throw new Error('The request took too long to finish. Please try again.');
+    }
+    if (err instanceof TypeError) {
+      throw new StaticBackendUnavailableError('Backend server unreachable from static frontend.');
     }
     throw err;
   } finally {
@@ -80,64 +109,126 @@ async function apiFetch<T>(
   }
 }
 
+async function withStaticFallback<T>(fn: () => Promise<T>, fallback: () => Promise<T> | T): Promise<T> {
+  try {
+    return await fn();
+  } catch (err) {
+    if (err instanceof StaticBackendUnavailableError) {
+      return await fallback();
+    }
+    throw err;
+  }
+}
+
 export const apiClient = {
-  getStatus: () => apiFetch<SystemStatusResponse>('/api/health', undefined, 8000),
+  getStatus: () =>
+    withStaticFallback<SystemStatusResponse>(
+      () => apiFetch<SystemStatusResponse>('/api/health', undefined, 8000),
+      () => ({
+        status: 'ok',
+        ollamaConfigured: false,
+        ollamaHost: 'github-pages-static',
+        textModel: 'llama3.2',
+        alternativeTextModel: 'qwen2.5',
+        visionModel: 'llama3.2-vision',
+        weatherProvider: 'Open-Meteo Live API (Direct Browser)',
+        firebaseConfigPresent: true,
+        uptimeSeconds: 0,
+        serverTime: new Date().toISOString(),
+      })
+    ),
 
   getCrops: (season?: string) =>
-    apiFetch<{ crops: CropCatalogEntry[] }>(
-      season ? `/api/crops?season=${encodeURIComponent(season)}` : '/api/crops',
-      undefined,
-      8000
+    withStaticFallback<{ crops: CropCatalogEntry[] }>(
+      () =>
+        apiFetch<{ crops: CropCatalogEntry[] }>(
+          season ? `/api/crops?season=${encodeURIComponent(season)}` : '/api/crops',
+          undefined,
+          8000
+        ),
+      () => ({
+        crops: season
+          ? DEFAULT_INDIAN_CROP_CATALOG.filter((c) => c.season.toLowerCase() === season.toLowerCase())
+          : DEFAULT_INDIAN_CROP_CATALOG,
+      })
     ),
 
   geocode: (query: string) =>
-    apiFetch<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }>(
-      `/api/weather/geocode?q=${encodeURIComponent(query)}`,
-      undefined,
-      12000
+    withStaticFallback<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }>(
+      () =>
+        apiFetch<{ results: GeocodeResult[]; source: 'LIVE_OPEN_METEO' | 'DIRECTORY' }>(
+          `/api/weather/geocode?q=${encodeURIComponent(query)}`,
+          undefined,
+          12000
+        ),
+      () => fetchOpenMeteoGeocode(query, 10000)
     ),
 
   getWeather: (lat: number, lon: number, label: string) =>
-    apiFetch<WeatherReport>(
-      `/api/weather/forecast?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&label=${encodeURIComponent(label)}`,
-      undefined,
-      14000
+    withStaticFallback<WeatherReport>(
+      () =>
+        apiFetch<WeatherReport>(
+          `/api/weather/forecast?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&label=${encodeURIComponent(label)}`,
+          undefined,
+          14000
+        ),
+      () => fetchOpenMeteoForecast(lat, lon, label, 12000)
     ),
 
   recommendCrop: (input: CropInput) =>
-    apiFetch<CropRecommendationResponse>('/api/recommendations', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    withStaticFallback<CropRecommendationResponse>(
+      () =>
+        apiFetch<CropRecommendationResponse>('/api/recommendations', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      () => computeDemoCropRecommendation(input)
+    ),
 
   detectDisease: (input: DiseaseInput) =>
-    apiFetch<DiseaseDetectionResponse>(
-      '/api/disease',
-      {
-        method: 'POST',
-        body: JSON.stringify(input),
-      },
-      34000,
-      [503]
+    withStaticFallback<DiseaseDetectionResponse>(
+      () =>
+        apiFetch<DiseaseDetectionResponse>(
+          '/api/disease',
+          {
+            method: 'POST',
+            body: JSON.stringify(input),
+          },
+          34000,
+          [503]
+        ),
+      () => computeDemoDiseaseDiagnosis(input)
     ),
 
   predictYield: (input: YieldInput) =>
-    apiFetch<YieldPredictionResponse>('/api/yield', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    withStaticFallback<YieldPredictionResponse>(
+      () =>
+        apiFetch<YieldPredictionResponse>('/api/yield', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      () => computeDemoYieldPrediction(input)
+    ),
 
   generateDecisionPlan: (input: DecisionInput) =>
-    apiFetch<DecisionPlanResponse>('/api/decision-engine', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    withStaticFallback<DecisionPlanResponse>(
+      () =>
+        apiFetch<DecisionPlanResponse>('/api/decision-engine', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      () => computeDemoDecisionPlan(input)
+    ),
 
   chatAgriBot: (input: ChatRequestInput) =>
-    apiFetch<ChatResponse>('/api/chat', {
-      method: 'POST',
-      body: JSON.stringify(input),
-    }),
+    withStaticFallback<ChatResponse>(
+      () =>
+        apiFetch<ChatResponse>('/api/chat', {
+          method: 'POST',
+          body: JSON.stringify(input),
+        }),
+      () => computeDemoAgriBotReply(input)
+    ),
 
   getAdminHealth: () => apiFetch<AdminTelemetryResponse>('/api/admin/health', undefined, 10000),
 };
