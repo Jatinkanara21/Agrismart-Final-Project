@@ -32,7 +32,7 @@ jobs:
 
       - name: Build static frontend for GitHub Pages
         env:
-          VITE_BASE_PATH: /Agrismart-Final-Project/
+          VITE_BASE_PATH: /${{ github.event.repository.name }}/
           VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
         run: npm run build
 
