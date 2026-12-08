@@ -28,6 +28,15 @@ import type {
 
 const API_BASE = ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
 
+function isStaticHostingWithoutBackend(): boolean {
+  if (API_BASE) return false;
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname.toLowerCase();
+  return host.endsWith('.github.io') || host.endsWith('.web.app') || host.endsWith('.firebaseapp.com');
+}
+
+let detectedStaticBackend = false;
+
 function resolveApiUrl(path: string): string {
   return API_BASE ? `${API_BASE}${path}` : path;
 }
@@ -110,10 +119,14 @@ async function apiFetch<T>(
 }
 
 async function withStaticFallback<T>(fn: () => Promise<T>, fallback: () => Promise<T> | T): Promise<T> {
+  if (detectedStaticBackend || isStaticHostingWithoutBackend()) {
+    return await fallback();
+  }
   try {
     return await fn();
   } catch (err) {
     if (err instanceof StaticBackendUnavailableError) {
+      detectedStaticBackend = true;
       return await fallback();
     }
     throw err;

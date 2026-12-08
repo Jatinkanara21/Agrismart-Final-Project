@@ -361,21 +361,23 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         setChatMessages(userChats);
         setAdvisories(activeAdvisories);
         setUiLanguageState(normalizeUiLanguage(profile.preferredLanguage));
-        await loadCropsCatalog();
+        setDataLoading(false);
+        void loadCropsCatalog();
 
         if (authorizedAdmin) {
-          const [usersList, farmsList, analysesList, telemetry, logs] = await Promise.all([
+          void Promise.all([
             targetRepo.listAllUsers().catch(() => [profile]),
             targetRepo.listFarms(profile.uid, true).catch(() => resolvedFarms),
             targetRepo.listAnalyses(profile.uid, true).catch(() => userAnalyses),
             apiClient.getAdminHealth().catch(() => null),
             targetRepo.listAdminLogs().catch(() => []),
-          ]);
-          setAllUsers(usersList);
-          setAllFarms(farmsList);
-          setAllAnalyses(analysesList);
-          setAdminTelemetry(telemetry);
-          setAdminLogs(logs);
+          ]).then(([usersList, farmsList, analysesList, telemetry, logs]) => {
+            setAllUsers(usersList);
+            setAllFarms(farmsList);
+            setAllAnalyses(analysesList);
+            setAdminTelemetry(telemetry);
+            setAdminLogs(logs);
+          });
         } else {
           setAllUsers([]);
           setAllFarms([]);
@@ -440,7 +442,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
               ? 'expert-crops'
               : 'overview';
           setActiveTabState(defaultTab);
-          await hydrateWorkspace(profile, firestoreRepo);
+          setAuthReady(true);
+          void hydrateWorkspace(profile, firestoreRepo);
         } catch (err) {
           setAuthError(
             err instanceof Error
