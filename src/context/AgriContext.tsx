@@ -288,8 +288,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
           targetRepo.listAnalyses(profile.uid, false),
           targetRepo.listFarmActivities(profile.uid).catch(() => []),
           targetRepo.listWeatherRecords(profile.uid).catch(() => []),
-          targetRepo.listChatMessages(profile.uid),
-          targetRepo.listAdvisories(canManageAdvisories),
+          targetRepo.listChatMessages(profile.uid).catch(() => []),
+          targetRepo.listAdvisories(canManageAdvisories).catch(() => []),
         ]);
 
         let resolvedFarms = userFarms;
@@ -571,6 +571,8 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       await signOut(auth).catch(() => {});
     }
     setUser(null);
+    setAuthError(null);
+    setAuthNotice(null);
     setEmailVerified(true);
     setFarms([]);
     setAnalyses([]);
