@@ -102,12 +102,15 @@ NODE_ENV=production PORT=3000 npm start
 
 ## Deploying Firestore Rules & Render Hosting
 
-1. **Firebase Security Rules:**
+1. **Firebase Hosting & Firestore Security Rules:**
    ```bash
-   npx firebase-tools login --reauth
-   npx firebase-tools deploy --only firestore:rules
+   firebase login --reauth
+   npm run build
+   firebase deploy --only hosting,firestore:rules
    ```
-2. **Render Blueprint Deployment:**
+   (`firebase.json` configures Hosting for `dist/` with SPA rewrites and deploys `firestore.rules` to database `ai-studio-b0090ecb-d0e2-4a50-ab9e-309da8dc9d64` on project `gen-lang-client-0599379362`.)
+2. **GitHub Pages:** Automatically builds & deploys on push to `main` via `.github/workflows/pages.yml`.
+3. **Render Blueprint Deployment:**
    AgriSmart includes [`render.yaml`](render.yaml) for Render deployment:
    - **Runtime:** Node 22+
    - **Build Command:** `npm install && npm run build`
