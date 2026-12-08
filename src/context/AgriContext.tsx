@@ -134,6 +134,9 @@ function formatFirebaseAuthError(err: unknown, fallback: string): string {
   if (combined.includes('email-already-in-use')) {
     return 'An account with this email already exists. Use Login, Google Sign-In, or Forgot Password instead.';
   }
+  if (combined.includes('missing-email')) {
+    return 'Please enter your email address first (or sign in using Continue with Google).';
+  }
   if (combined.includes('invalid-credential') || combined.includes('wrong-password') || combined.includes('user-not-found')) {
     return 'Incorrect email or password. Check your details, use Forgot Password, or continue with Google Sign-In.';
   }
@@ -522,10 +525,15 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       setAuthError('Firebase Auth is not configured in this environment.');
       return;
     }
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setAuthError('Please enter your email address before signing in.');
+      return;
+    }
     setAuthError(null);
     setAuthNotice(null);
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      await signInWithEmailAndPassword(auth, cleanEmail, password);
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err, 'Email sign-in failed.'));
     }
@@ -534,6 +542,11 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   const registerWithEmail = useCallback(async (input: RegisterEmailInput) => {
     if (!auth) {
       setAuthError('Firebase Auth is not configured in this environment.');
+      return;
+    }
+    const cleanEmail = input.email.trim();
+    if (!cleanEmail) {
+      setAuthError('Please enter your email address before creating an account.');
       return;
     }
     setAuthError(null);
@@ -545,11 +558,11 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         district: input.district,
         displayName: input.displayName,
       });
-      const cred = await createUserWithEmailAndPassword(auth, input.email.trim(), input.password);
+      const cred = await createUserWithEmailAndPassword(auth, cleanEmail, input.password);
       await updateFirebaseAuthProfile(cred.user, { displayName: input.displayName.trim() });
       await sendEmailVerification(cred.user);
       setAuthNotice(
-        `Verification link sent to ${input.email.trim()}. Please verify your email address to activate cloud sync.`
+        `Verification link sent to ${cleanEmail}. Please verify your email address to activate cloud sync.`
       );
     } catch (err) {
       setPendingRegMeta(null);
@@ -562,11 +575,16 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       setAuthError('Firebase Auth is not configured in this environment.');
       return;
     }
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setAuthError('Please enter your email address before requesting a password reset link.');
+      return;
+    }
     setAuthError(null);
     setAuthNotice(null);
     try {
-      await sendPasswordResetEmail(auth, email.trim());
-      setAuthNotice(`Password reset link sent to ${email.trim()}. Check your inbox and spam folder.`);
+      await sendPasswordResetEmail(auth, cleanEmail);
+      setAuthNotice(`Password reset link sent to ${cleanEmail}. Check your inbox and spam folder.`);
     } catch (err) {
       setAuthError(formatFirebaseAuthError(err, 'Could not send password reset email.'));
     }
@@ -579,7 +597,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       await sendEmailVerification(auth.currentUser);
       setAuthNotice(`Verification email resent to ${auth.currentUser.email}.`);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Unable to resend verification email.');
+      setAuthError(formatFirebaseAuthError(err, 'Unable to resend verification email.'));
     }
   }, []);
 

@@ -62,6 +62,9 @@ export const firebaseAvailable = hasRealConfig;
 export const db = dbInstance;
 export const auth = authInstance;
 export const googleProvider = new GoogleAuthProvider();
+googleProvider.addScope('email');
+googleProvider.addScope('profile');
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 export const firebaseMeta = {
   projectId: firebaseConfig?.projectId || '',
   firestoreDatabaseId: firebaseConfig?.firestoreDatabaseId || '(default)',

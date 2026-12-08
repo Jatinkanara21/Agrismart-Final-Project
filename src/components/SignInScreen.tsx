@@ -51,11 +51,16 @@ export function SignInScreen() {
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLocalError(null);
 
-    if (!email.trim() || !email.includes('@')) {
+    const domEmail = (e.currentTarget.elements.namedItem('email') as HTMLInputElement | null)?.value || '';
+    const domPassword = (e.currentTarget.elements.namedItem('password') as HTMLInputElement | null)?.value || '';
+    const resolvedEmail = (email || domEmail).trim();
+    const resolvedPassword = password || domPassword;
+
+    if (!resolvedEmail || !resolvedEmail.includes('@')) {
       setLocalError('Please enter a valid email address.');
       return;
     }
@@ -63,14 +68,14 @@ export function SignInScreen() {
     if (mode === 'reset') {
       setSigningIn(true);
       try {
-        await sendPasswordReset(email);
+        await sendPasswordReset(resolvedEmail);
       } finally {
         setSigningIn(false);
       }
       return;
     }
 
-    if (password.length < 6) {
+    if (resolvedPassword.length < 6) {
       setLocalError('Password must be at least 6 characters.');
       return;
     }
@@ -83,12 +88,12 @@ export function SignInScreen() {
     setSigningIn(true);
     try {
       if (mode === 'login') {
-        await signInWithEmail(email, password);
+        await signInWithEmail(resolvedEmail, resolvedPassword);
       } else {
         await registerWithEmail({
           displayName,
-          email,
-          password,
+          email: resolvedEmail,
+          password: resolvedPassword,
           role: roleChoice,
           state: stateName,
           district,
@@ -367,7 +372,9 @@ export function SignInScreen() {
                   <Mail className="w-4 h-4 text-[#526157] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     id="auth-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="farmer@example.com"
@@ -385,7 +392,9 @@ export function SignInScreen() {
                     <Lock className="w-4 h-4 text-[#526157] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       id="auth-password"
+                      name="password"
                       type="password"
+                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
                       placeholder="Minimum 6 characters"
