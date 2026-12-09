@@ -1,11 +1,13 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
+  getRedirectResult,
   onAuthStateChanged,
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
+  signInWithRedirect,
   signOut,
   updateProfile as updateFirebaseAuthProfile,
 } from 'firebase/auth';
@@ -94,6 +96,7 @@ interface AgriContextValue {
   sendPasswordReset: (email: string) => Promise<void>;
   resendVerificationEmail: () => Promise<void>;
   refreshEmailVerification: () => Promise<void>;
+  clearAuthMessages: () => void;
   logout: () => Promise<void>;
   refreshData: () => Promise<void>;
   refreshWeather: (lat?: number, lon?: number, label?: string) => Promise<void>;
@@ -168,7 +171,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<UserProfile | null>(null);
   const [emailVerified, setEmailVerified] = useState(true);
-  const [pendingRegMeta, setPendingRegMeta] = useState<{
+  const pendingRegMetaRef = useRef<{
     role: 'farmer' | 'expert';
     state: string;
     district: string;
@@ -284,7 +287,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       try {
         const report = await apiClient.getWeather(targetLat, targetLon, targetLabel);
         setWeather(report);
-        if (user && emailVerified) {
+        if (user) {
           void repo
             .saveWeatherRecord({
               ownerId: user.uid,
@@ -308,7 +311,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
         setWeatherLoading(false);
       }
     },
-    [activeFarm, user, emailVerified, repo]
+    [activeFarm, user, repo]
   );
 
   const hydrateWorkspace = useCallback(
@@ -409,34 +412,27 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       };
     }
 
+    void getRedirectResult(auth).catch((err) => {
+      if (active) {
+        setAuthError(formatFirebaseAuthError(err, 'Google Sign-In redirect could not complete.'));
+      }
+    });
+
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
       if (!active) return;
       if (fbUser) {
         setEmailVerified(fbUser.emailVerified);
-        if (!fbUser.emailVerified) {
-          setUser({
-            uid: fbUser.uid,
-            displayName: fbUser.displayName || pendingRegMeta?.displayName || 'Farmer',
-            email: fbUser.email || '',
-            role: pendingRegMeta?.role || 'farmer',
-            state: pendingRegMeta?.state || 'Gujarat',
-            district: pendingRegMeta?.district || 'Anand',
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          });
-          setAuthReady(true);
-          return;
-        }
-
+        const regMeta = pendingRegMetaRef.current;
         try {
           setAuthError(null);
           const profile = await firestoreRepo.getOrCreateUserProfile(fbUser.uid, {
-            displayName: fbUser.displayName || pendingRegMeta?.displayName || 'Farmer',
+            displayName: fbUser.displayName || regMeta?.displayName || 'Farmer',
             email: fbUser.email || '',
-            role: pendingRegMeta?.role,
-            state: pendingRegMeta?.state,
-            district: pendingRegMeta?.district,
+            role: regMeta?.role,
+            state: regMeta?.state,
+            district: regMeta?.district,
           });
+          pendingRegMetaRef.current = null;
           if (!active) return;
           setUser(profile);
           const defaultTab: AppNavTab = isAuthorizedAdminProfile(profile)
@@ -479,32 +475,37 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
       active = false;
       unsubscribe();
     };
-  }, [hydrateWorkspace, pendingRegMeta]);
+  }, [hydrateWorkspace]);
 
   useEffect(() => {
-    if (user && emailVerified && activeFarm) {
+    if (user && activeFarm) {
       void refreshWeather(
         activeFarm.latitude,
         activeFarm.longitude,
         `${activeFarm.district}, ${activeFarm.state}`
       );
-    } else if (user && emailVerified && !activeFarm && !weather) {
+    } else if (user && !activeFarm && !weather) {
       void refreshWeather(22.5645, 72.9289, `${user.district || 'Anand'}, ${user.state || 'Gujarat'}`);
     }
-  }, [user?.uid, emailVerified, activeFarm?.id]);
+  }, [user?.uid, activeFarm?.id]);
 
   const setUiLanguage = useCallback(
     (lang: UiLanguage) => {
       setUiLanguageState(lang);
-      if (user && emailVerified) {
+      if (user) {
         void repo
           .updateUserProfile(user.uid, { preferredLanguage: lang })
           .then((updated) => setUser(updated))
           .catch(() => {});
       }
     },
-    [user, emailVerified, repo]
+    [user, repo]
   );
+
+  const clearAuthMessages = useCallback(() => {
+    setAuthError(null);
+    setAuthNotice(null);
+  }, []);
 
   const signInWithGoogle = useCallback(async () => {
     if (!auth) {
@@ -516,6 +517,19 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+          ? (err as { code: string }).code
+          : '';
+      if (code === 'auth/popup-blocked') {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirErr) {
+          setAuthError(formatFirebaseAuthError(redirErr, 'Google Sign-In failed.'));
+          return;
+        }
+      }
       setAuthError(formatFirebaseAuthError(err, 'Google Sign-In failed.'));
     }
   }, []);
@@ -552,20 +566,20 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     setAuthNotice(null);
     try {
-      setPendingRegMeta({
+      pendingRegMetaRef.current = {
         role: input.role,
         state: input.state,
         district: input.district,
-        displayName: input.displayName,
-      });
+        displayName: input.displayName.trim(),
+      };
       const cred = await createUserWithEmailAndPassword(auth, cleanEmail, input.password);
-      await updateFirebaseAuthProfile(cred.user, { displayName: input.displayName.trim() });
-      await sendEmailVerification(cred.user);
+      await updateFirebaseAuthProfile(cred.user, { displayName: input.displayName.trim() }).catch(() => {});
+      await sendEmailVerification(cred.user).catch(() => {});
       setAuthNotice(
-        `Verification link sent to ${cleanEmail}. Please verify your email address to activate cloud sync.`
+        `Welcome! Verification email sent to ${cleanEmail}.`
       );
     } catch (err) {
-      setPendingRegMeta(null);
+      pendingRegMetaRef.current = null;
       setAuthError(formatFirebaseAuthError(err, 'Registration failed.'));
     }
   }, []);
@@ -606,17 +620,18 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     await auth.currentUser.reload();
     setEmailVerified(auth.currentUser.emailVerified);
     if (auth.currentUser.emailVerified) {
+      const regMeta = pendingRegMetaRef.current;
       const profile = await firestoreRepo.getOrCreateUserProfile(auth.currentUser.uid, {
-        displayName: auth.currentUser.displayName || pendingRegMeta?.displayName || 'Farmer',
+        displayName: auth.currentUser.displayName || regMeta?.displayName || 'Farmer',
         email: auth.currentUser.email || '',
-        role: pendingRegMeta?.role,
-        state: pendingRegMeta?.state,
-        district: pendingRegMeta?.district,
+        role: regMeta?.role,
+        state: regMeta?.state,
+        district: regMeta?.district,
       });
       setUser(profile);
       await hydrateWorkspace(profile, firestoreRepo);
     }
-  }, [pendingRegMeta, hydrateWorkspace]);
+  }, [hydrateWorkspace]);
 
   const logout = useCallback(async () => {
     if (auth?.currentUser) {
@@ -641,9 +656,9 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshData = useCallback(async () => {
-    if (!user || !emailVerified) return;
+    if (!user) return;
     await hydrateWorkspace(user, repo);
-  }, [user, emailVerified, repo, hydrateWorkspace]);
+  }, [user, repo, hydrateWorkspace]);
 
   const updateProfile = useCallback(
     async (updates: Partial<UserProfile>) => {
@@ -893,6 +908,7 @@ export function AgriProvider({ children }: { children: React.ReactNode }) {
     sendPasswordReset,
     resendVerificationEmail,
     refreshEmailVerification,
+    clearAuthMessages,
     logout,
     refreshData,
     refreshWeather,

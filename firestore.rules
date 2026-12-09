@@ -282,7 +282,7 @@ service cloud.firestore {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isBootstrappedAdmin());
 
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == userId
@@ -293,7 +293,7 @@ service cloud.firestore {
           || isAdmin()
         );
 
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(userId)
         && isValidUserProfile(incoming())
         && incoming().uid == existing().uid
@@ -333,7 +333,7 @@ service cloud.firestore {
       allow get: if isValidId(farmId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
 
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(farmId)
         && isValidFarmPlot(incoming())
         && incoming().id == farmId
@@ -341,7 +341,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
 
-      allow update: if isVerified()
+      allow update: if isSignedIn()
         && isValidId(farmId)
         && isValidFarmPlot(incoming())
         && incoming().id == existing().id
@@ -362,7 +362,7 @@ service cloud.firestore {
           )
         );
 
-      allow delete: if isVerified() && isValidId(farmId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(farmId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 4. Crops Catalog (Authenticated Read, Expert/Admin Write)
@@ -389,7 +389,7 @@ service cloud.firestore {
 
     // Helper for owner-isolated analysis collections linked to a verified owned farm
     function canCreateOwnedAnalysis(docId) {
-      return isVerified()
+      return isSignedIn()
         && isValidId(docId)
         && isValidAnalysisRecord(incoming())
         && incoming().id == docId
@@ -405,7 +405,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
       allow create: if canCreateOwnedAnalysis(recordId);
       allow update: if false;
-      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 6. Disease Detections
@@ -414,7 +414,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
       allow create: if canCreateOwnedAnalysis(recordId);
       allow update: if false;
-      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 7. Yield Predictions
@@ -423,7 +423,7 @@ service cloud.firestore {
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
       allow create: if canCreateOwnedAnalysis(recordId);
       allow update: if false;
-      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // Legacy unified analyses collection (kept for backward compatibility with existing records)
@@ -439,28 +439,28 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && isAdmin()
         && incoming().diff(existing()).affectedKeys().hasOnly(['summary', 'severity', 'highlights']);
-      allow delete: if isVerified() && isValidId(analysisId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(analysisId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 8. Weather Records
     match /weather_records/{recordId} {
       allow get: if isValidId(recordId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(recordId)
         && isValidWeatherRecord(incoming())
         && incoming().id == recordId
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(recordId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 9. Farming Activities
     match /farming_activities/{activityId} {
       allow get: if isValidId(activityId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(activityId)
         && isValidFarmActivity(incoming())
         && incoming().id == activityId
@@ -469,21 +469,21 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/farms/$(incoming().farmId))
         && get(/databases/$(database)/documents/farms/$(incoming().farmId)).data.ownerId == request.auth.uid;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(activityId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(activityId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 10. Conversations (AgriBot Chat History)
     match /conversations/{messageId} {
       allow get: if isValidId(messageId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrappedAdmin());
-      allow create: if isVerified()
+      allow create: if isSignedIn()
         && isValidId(messageId)
         && isValidChatMessage(incoming())
         && incoming().id == messageId
         && incoming().ownerId == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isVerified() && isValidId(messageId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isSignedIn() && isValidId(messageId) && (existing().ownerId == request.auth.uid || isAdmin());
     }
 
     // 11. Notifications & Regional Advisories

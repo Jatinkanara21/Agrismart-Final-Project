@@ -11,6 +11,7 @@ import {
   Home,
   Leaf,
   LogOut,
+  MailCheck,
   MapPin,
   Megaphone,
   MessageSquare,
@@ -48,6 +49,10 @@ const ADMIN_NAV: NavItem[] = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     user,
+    emailVerified,
+    resendVerificationEmail,
+    refreshEmailVerification,
+    authNotice,
     isAdmin,
     isExpert,
     activeTab,
@@ -273,6 +278,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </header>
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-4 sm:py-7 pb-24 lg:pb-10">
+          {!emailVerified && (
+            <div className="mb-4 rounded-2xl border border-[#F59E0B]/40 bg-[#FFFBEB] px-4 py-3 text-xs text-[#78350F] flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MailCheck className="w-4 h-4 shrink-0 text-[#B45309]" aria-hidden="true" />
+                <span>
+                  Verification link sent to <strong>{user.email}</strong>. Verify your email anytime to unlock Admin/Expert tools.
+                  {authNotice ? ` (${authNotice})` : ''}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void resendVerificationEmail()}
+                  className="px-2.5 py-1 rounded-lg border border-[#F59E0B]/50 bg-white font-semibold hover:bg-[#FEF3C7]"
+                >
+                  Resend Link
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void refreshEmailVerification()}
+                  className="px-2.5 py-1 rounded-lg bg-[#166534] text-white font-semibold hover:bg-[#14532D]"
+                >
+                  I&apos;ve Verified
+                </button>
+              </div>
+            </div>
+          )}
           {!isAdminView && !isExpertView && farms.length > 0 && (
             <div className="lg:hidden mb-4 flex items-center gap-2 bg-white border border-[#D7E2D2] rounded-2xl px-3.5 py-2">
               <MapPin className="w-4 h-4 text-[#166534] shrink-0" aria-hidden="true" />

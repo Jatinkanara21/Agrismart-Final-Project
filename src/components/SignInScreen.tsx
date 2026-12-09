@@ -3,6 +3,8 @@ import {
   ArrowRight,
   CheckCircle2,
   CloudSun,
+  Eye,
+  EyeOff,
   Leaf,
   Lock,
   Mail,
@@ -22,6 +24,7 @@ export function SignInScreen() {
     signInWithEmail,
     registerWithEmail,
     sendPasswordReset,
+    clearAuthMessages,
     firebaseAvailable,
     authError,
     authNotice,
@@ -33,6 +36,8 @@ export function SignInScreen() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [roleChoice, setRoleChoice] = useState<'farmer' | 'expert'>('farmer');
   const [stateName, setStateName] = useState('Gujarat');
@@ -80,9 +85,15 @@ export function SignInScreen() {
       return;
     }
 
-    if (mode === 'register' && displayName.trim().length < 2) {
-      setLocalError('Please enter your full name.');
-      return;
+    if (mode === 'register') {
+      if (displayName.trim().length < 2) {
+        setLocalError('Please enter your full name.');
+        return;
+      }
+      if (confirmPassword !== resolvedPassword) {
+        setLocalError('Passwords do not match. Please re-enter the same password.');
+        return;
+      }
     }
 
     setSigningIn(true);
@@ -217,6 +228,7 @@ export function SignInScreen() {
                 onClick={() => {
                   setMode('login');
                   setLocalError(null);
+                  clearAuthMessages();
                 }}
                 className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
                   mode === 'login' ? 'bg-white text-[#14532D] shadow-xs' : 'text-[#526157]'
@@ -229,6 +241,7 @@ export function SignInScreen() {
                 onClick={() => {
                   setMode('register');
                   setLocalError(null);
+                  clearAuthMessages();
                 }}
                 className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
                   mode === 'register' ? 'bg-white text-[#14532D] shadow-xs' : 'text-[#526157]'
@@ -241,6 +254,7 @@ export function SignInScreen() {
                 onClick={() => {
                   setMode('reset');
                   setLocalError(null);
+                  clearAuthMessages();
                 }}
                 className={`min-h-[38px] rounded-lg text-xs font-semibold transition-colors ${
                   mode === 'reset' ? 'bg-white text-[#14532D] shadow-xs' : 'text-[#526157]'
@@ -307,7 +321,7 @@ export function SignInScreen() {
                     </div>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label htmlFor="auth-role" className="block text-xs font-semibold text-[#17211A] mb-1">
                         Role
@@ -316,7 +330,7 @@ export function SignInScreen() {
                         id="auth-role"
                         value={roleChoice}
                         onChange={(e) => setRoleChoice(e.target.value as 'farmer' | 'expert')}
-                        className="w-full min-h-[44px] px-2.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs font-semibold"
+                        className="w-full min-h-[44px] px-2.5 py-2 leading-normal rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs font-semibold"
                       >
                         <option value="farmer">Farmer</option>
                         <option value="expert">Agri Expert</option>
@@ -334,7 +348,7 @@ export function SignInScreen() {
                           const d = getDistrictsForState(e.target.value)[0];
                           if (d) setDistrict(d.name);
                         }}
-                        className="w-full min-h-[44px] px-2.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs"
+                        className="w-full min-h-[44px] px-2.5 py-2 leading-normal rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs"
                       >
                         {INDIAN_STATES_AND_DISTRICTS.map((s) => (
                           <option key={s.state} value={s.state}>
@@ -351,7 +365,7 @@ export function SignInScreen() {
                         id="auth-district"
                         value={district}
                         onChange={(e) => setDistrict(e.target.value)}
-                        className="w-full min-h-[44px] px-2.5 rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs"
+                        className="w-full min-h-[44px] px-2.5 py-2 leading-normal rounded-xl border border-[#D7E2D2] bg-[#F8FAF7] text-xs"
                       >
                         {districts.map((d) => (
                           <option key={d.name} value={d.name}>
@@ -384,24 +398,70 @@ export function SignInScreen() {
               </div>
 
               {mode !== 'reset' && (
-                <div>
-                  <label htmlFor="auth-password" className="block text-xs font-semibold text-[#17211A] mb-1">
-                    Password
-                  </label>
-                  <div className="relative">
-                    <Lock className="w-4 h-4 text-[#526157] absolute left-3 top-1/2 -translate-y-1/2" />
-                    <input
-                      id="auth-password"
-                      name="password"
-                      type="password"
-                      autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="Minimum 6 characters"
-                      className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-[#D7E2D2] text-sm focus:outline-none focus:border-[#166534]"
-                    />
+                <>
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label htmlFor="auth-password" className="block text-xs font-semibold text-[#17211A]">
+                        Password
+                      </label>
+                      {mode === 'login' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode('reset');
+                            setLocalError(null);
+                            clearAuthMessages();
+                          }}
+                          className="text-[11px] font-semibold text-[#166534] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 text-[#526157] absolute left-3 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="auth-password"
+                        name="password"
+                        type={showPassword ? 'text' : 'password'}
+                        autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        className="w-full min-h-[44px] pl-9 pr-10 rounded-xl border border-[#D7E2D2] text-sm focus:outline-none focus:border-[#166534]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#526157] hover:text-[#17211A]"
+                      >
+                        {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
-                </div>
+
+                  {mode === 'register' && (
+                    <div>
+                      <label htmlFor="auth-confirm-password" className="block text-xs font-semibold text-[#17211A] mb-1">
+                        Confirm Password
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#526157] absolute left-3 top-1/2 -translate-y-1/2" />
+                        <input
+                          id="auth-confirm-password"
+                          name="confirmPassword"
+                          type={showPassword ? 'text' : 'password'}
+                          autoComplete="new-password"
+                          value={confirmPassword}
+                          onChange={(e) => setConfirmPassword(e.target.value)}
+                          placeholder="Re-enter your password"
+                          className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-[#D7E2D2] text-sm focus:outline-none focus:border-[#166534]"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
 
               <button
